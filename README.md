@@ -17,6 +17,7 @@ scan; toggling one rescans, and unchecking one removes its results.
 | **WS-Discovery** | ONVIF cameras, Windows hosts, WSD printers and scanners | SOAP `Probe` to 239.255.255.250:3702, `Resolve` when no address is given | Endpoint, types, scopes, XAddrs |
 | **SSDP / UPnP** | Routers, TVs, media renderers, DIAL devices | `M-SEARCH ssdp:all` to 239.255.255.250:1900 | Server, search targets, description URL |
 | **CoAP** | IoT devices | `GET /.well-known/core` to 224.0.1.187:5683 | One row per resource with its attributes |
+| **Bluetooth LE** (off by default) | Wearables, sensors, beacons, anything advertising | Passive advertisement scan through [bleak](https://github.com/hbldh/bleak) | Address, local name, RSSI, manufacturer data, service UUIDs and service data |
 
 Results from different protocols are merged into one device when they share an
 address, host name or UUID.
@@ -36,6 +37,7 @@ Beyond listing what a protocol announces, noknok does extra work for these:
 | **UPnP** | The device description XML is fetched to show friendly name, manufacturer, model, serial number, device and service types, and the presentation URL (with an "Open in browser" button). |
 | **CoAP** | Large resource lists are fetched block by block (Block2), and the CoRE link format is parsed. |
 | **DNS-SD** | `_http` / `_https` services get an "Open in browser" button. |
+| **Bluetooth LE** | "Read GATT" connects to the device and lists its **services, characteristics and descriptors** as a tree, with standard names, handles and characteristic properties. Values are not read. |
 
 ### ONVIF details
 
@@ -52,7 +54,8 @@ Beyond listing what a protocol announces, noknok does extra work for these:
 
 ## Install and run
 
-Python 3.10 or newer.
+Python 3.11 to 3.15. The lower bound comes from zeroconf (and from pyobjc,
+which bleak needs on macOS), the upper bound from PySide6.
 
 ```bash
 pip install -r requirements.txt
@@ -71,11 +74,11 @@ python main.py
   device that announced them
 - ONVIF and CoAP have been tested against simulated devices, not yet against
   real hardware
-
-## Planned
-
-- Bluetooth LE scanning, with on-demand listing of GATT services and
-  characteristics
+- BLE devices are not merged with IP devices, and are dropped when they have
+  not advertised for 60 seconds (many rotate their address)
+- On macOS, BLE addresses are per-host UUIDs rather than MAC addresses, and
+  the application noknok is started from (the terminal, for example) needs
+  Bluetooth permission
 
 See [DESIGN.md](DESIGN.md) for the design and the roadmap.
 
@@ -87,6 +90,10 @@ python tests/test_discovery.py
 
 ```bash
 python tests/test_onvif.py
+```
+
+```bash
+python tests/test_ble.py
 ```
 
 The discovery tests start fake devices on this machine and talk to them over

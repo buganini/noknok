@@ -1,3 +1,4 @@
 QPUIQ>=1.13
 PySide6-Essentials
 zeroconf
+bleak

@@ -10,6 +10,7 @@ class Discovery:
 
     name = ""
     default_enabled = True
+    error = ""   # why the module cannot work, for the user; call store.touch() after changing it
 
     def __init__(self, store: Store):
         self.store = store

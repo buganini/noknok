@@ -156,6 +156,66 @@ def onvif_panel(session: OnvifSession, endpoint: str, device_url: str):
                 Label(profile.error or "No stream URI", selectable=True)
 
 
+class GattSession:
+    """GATT listing of one BLE device."""
+
+    def __init__(self):
+        self.state = State()
+        self.state.busy = False
+        self.state.error = ""
+        self.state.rev = 0
+        self.tree: list | None = None   # [[label, children], …]; None until read
+
+    def fetch(self, ble, address: str):
+        state = self.state
+        if state.busy:
+            return
+        state.busy, state.error = True, ""
+
+        def work():
+            try:
+                self.tree = ble.read_gatt(address)
+            except discovery.ble.GattError as error:
+                state.error = str(error)
+            except Exception:
+                log.exception("GATT read failed")
+                state.error = "Unexpected error while reading GATT"
+            finally:
+                state.busy = False
+                state.rev += 1
+
+        threading.Thread(target=work, daemon=True).start()
+
+
+def _tree_nodes(nodes):
+    for label, children in nodes:
+        with TreeNode(label):
+            _tree_nodes(children)
+
+
+def _tree_rows(nodes) -> int:
+    return sum(1 + _tree_rows(children) for _, children in nodes)
+
+
+def gatt_panel(session: GattSession, ble, address: str):
+    """Services, characteristics and descriptors, read when asked for."""
+    state = session.state
+    state.rev  # redraw when a read finishes
+    with HBox():
+        Button("Read GATT", disabled=state.busy).click(lambda e: session.fetch(ble, address))
+        if state.busy:
+            Label("Connecting to the device…")
+        elif state.error:
+            Label(state.error, selectable=True)
+        Spacer()
+    if session.tree is not None and not state.busy:
+        if session.tree:
+            with Tree().expandAll().layout(height=min(600, 24 * _tree_rows(session.tree) + 8)).id(address):
+                _tree_nodes(session.tree)
+        else:
+            Label("The device has no GATT services.")
+
+
 class DeviceDetails(PUIView):
     """Everything known about the selected device, grouped by discovery protocol.
 
@@ -177,10 +237,10 @@ class DeviceDetails(PUIView):
                 Label("Select a device to see its details.")
                 Spacer()
             else:
-                device_details(dev, app._onvif)
+                device_details(dev, app)
 
 
-def device_details(dev: Device, onvif_sessions: dict):
+def device_details(dev: Device, app):
     Label(dev.name or dev.ip, selectable=True).style(fontSize=20, fontWeight=FontWeight.Bold)
     rows = _multi("Addresses", dev.sorted_addresses) + _multi("Host names", sorted(dev.hostnames))
     if dev.mac:
@@ -203,9 +263,12 @@ def device_details(dev: Device, onvif_sessions: dict):
         if svc.url:
             rows.append(("URL", svc.url))
         fields(rows)
-        session = onvif_sessions.get(svc.id)
+        session = app._onvif.get(svc.id)
         if svc.extra.get("onvif") and session:
             onvif_panel(session, svc.id, svc.extra["onvif"])
+        session = app._gatt.get(svc.id)
+        if svc.extra.get("ble") and session:
+            gatt_panel(session, app.ble, svc.extra["ble"])
         if svc.url:
             with HBox():
                 Button("Open in browser").click(lambda e, url=svc.url: OpenURL(url))
@@ -231,6 +294,8 @@ class NoknokApp(Application):
         # Starting and stopping a protocol can block, so it happens on one
         # worker thread, in the order the user asked for it.
         self._onvif: dict[str, OnvifSession] = {}
+        self._gatt: dict[str, GattSession] = {}
+        self.ble = next((d for d in self.discoveries if isinstance(d, discovery.Ble)), None)
         self._tasks: queue.Queue = queue.Queue()
         self._running: list = []
         self._arp_wake = threading.Event()
@@ -306,6 +371,8 @@ class NoknokApp(Application):
                 for svc in dev.services.values():
                     if svc.extra.get("onvif") and svc.id not in self._onvif:
                         self._onvif[svc.id] = OnvifSession()
+                    if svc.extra.get("ble") and svc.id not in self._gatt:
+                        self._gatt[svc.id] = GattSession()
             self.state.rev += 1
             time.sleep(REDRAW_INTERVAL)
 
@@ -335,12 +402,13 @@ class NoknokApp(Application):
                 with HBox():
                     for i, d in enumerate(self.discoveries):
                         Checkbox(d.name, self.state(f"enabled{i}"))
-                    Spacer()
-                with HBox():
                     Button("Rescan").click(self.rescan)
                     TextField(self.state("filter"), self.state("filter_live"),
                               placeholder="Filter by address, name or service")
                     Label(count)
+                for i, d in enumerate(self.discoveries):
+                    if d.error and getattr(self.state, f"enabled{i}"):
+                        Label(f"{d.name}: {d.error}", selectable=True)
                 with Splitter().layout(weight=1):
                     Table(self.adapter, selection=self.state("selected"))
                     with Scroll():

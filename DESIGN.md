@@ -1,6 +1,6 @@
 # noknok — Local Network Service Scanner: Design
 
-Status: phases 1 to 3 done　Date: 2026-12-12
+Status: phases 1 to 4 done　Date: 2026-12-12
 
 ## 1. Goals
 
@@ -64,6 +64,8 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 - RSSI changes on every advertisement; updates go through the same redraw throttle as everything else
 - Off by default because enabling it makes macOS ask for Bluetooth permission, and because a busy environment adds dozens of unrelated devices
 - Runs continuously while enabled, like DNS-SD; "Rescan" restarts the scanner
+
+Bluetooth is used only by a worker process (`discovery/ble_worker.py`, JSON lines over stdin / stdout). On macOS a process without Bluetooth permission is killed by the system the moment it touches CoreBluetooth; in a separate process that ends the scan with a message instead of taking the GUI down.
 
 GATT services and characteristics:
 - On demand only: a "Read GATT" button in the details pane of a BLE device. Connecting to every advertiser automatically would be slow and intrusive, and many devices refuse connections or allow only one at a time

@@ -204,6 +204,10 @@ class Store:
             if self._index.get(k) == dev.id:
                 del self._index[k]
 
+    def touch(self):
+        """Ask for a redraw although no device changed (a module's status did)."""
+        self._changed()
+
     def _changed(self):
         if self.on_change:
             self.on_change()
