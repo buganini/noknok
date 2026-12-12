@@ -11,6 +11,7 @@ class Discovery:
     name = ""
     default_enabled = True
     error = ""   # why the module cannot work, for the user; call store.touch() after changing it
+    unavailable = False   # this machine cannot use the protocol at all; its checkbox is disabled
 
     def __init__(self, store: Store):
         self.store = store

@@ -208,6 +208,12 @@ class ModuleTests(unittest.TestCase):
         store, module = self.module("abort")
         self.assertTrue(wait_for(lambda: module.error))
         self.assertIn("allow Bluetooth", module.error)
+        self.assertFalse(module.unavailable)   # fixable in System Settings, so not greyed out
+
+    def test_no_bluetooth_is_reported_as_unavailable(self):
+        store, module = self.module("missing")
+        self.assertTrue(wait_for(lambda: module.unavailable))
+        self.assertIn("not available", module.error)
         self.assertEqual(store.snapshot(), [])
         with self.assertRaises(ble.GattError):
             module.connect(BAND)

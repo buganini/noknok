@@ -14,6 +14,14 @@ def main():
     if "--version" in sys.argv[1:]:
         print(VERSION)
         return
+    if sys.platform == "win32":
+        # Run as "python main.py", the taskbar would otherwise group the window
+        # under Python and show Python's icon instead of the window's.
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("buganini.noknok")
+        except (AttributeError, OSError):
+            pass
     from gui import NoknokApp
     NoknokApp().run()
 

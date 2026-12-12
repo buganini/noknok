@@ -331,6 +331,7 @@ class NoknokApp(Application):
         self._tasks: queue.Queue = queue.Queue()
         self._running: list = []
         self._arp_wake = threading.Event()
+        self.state.never = False           # what the checkbox of an unavailable protocol shows
         self.state.ble_anonymous = False   # a display filter: nameless BLE devices are scanned either way
         for i, d in enumerate(self.discoveries):
             setattr(self.state, f"enabled{i}", d.default_enabled)
@@ -441,6 +442,10 @@ class NoknokApp(Application):
             with VBox():
                 with HBox():
                     for i, d in enumerate(self.discoveries):
+                        if d.unavailable:
+                            # Nothing to switch on: shown unchecked and disabled.
+                            Checkbox(d.name, self.state("never"), disabled=True)
+                            continue
                         Checkbox(d.name, self.state(f"enabled{i}"))
                         if d is self.ble and getattr(self.state, f"enabled{i}"):
                             Checkbox("Anonymous BLE", self.state("ble_anonymous"))
@@ -449,7 +454,7 @@ class NoknokApp(Application):
                               placeholder="Filter by address, name or service")
                     Label(count)
                 for i, d in enumerate(self.discoveries):
-                    if d.error and getattr(self.state, f"enabled{i}"):
+                    if d.error and not d.unavailable and getattr(self.state, f"enabled{i}"):
                         Label(f"{d.name}: {d.error}", selectable=True)
                 with Splitter().layout(weight=1):
                     Table(self.adapter, selection=self.state("selected"))

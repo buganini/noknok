@@ -59,6 +59,7 @@ class Ble(Discovery):
             return
         self._seen, self._keep, self._names, self._kinds = {}, set(), {}, {}
         self.error = ""
+        self.unavailable = False
         try:
             process = subprocess.Popen(self.command, cwd=ROOT if os.path.isdir(ROOT) else None,
                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -125,6 +126,7 @@ class Ble(Discovery):
                     pending[1] = message
                     pending[0].set()
             elif "error" in message:
+                self.unavailable = bool(message.get("unavailable"))
                 self._fail(str(message["error"]))
         process.stdout.close()
         code = process.wait()

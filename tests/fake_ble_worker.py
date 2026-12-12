@@ -1,6 +1,7 @@
 """Stands in for discovery/ble_worker.py: same protocol, no Bluetooth.
 
 argv[1]: "normal" (default), "once" (advertise once, then stay silent) or
+"missing" (no Bluetooth adapter) or
 "abort" (die the way macOS kills a process without Bluetooth permission).
 """
 import json
@@ -11,6 +12,9 @@ import threading
 import time
 
 mode = sys.argv[1] if len(sys.argv) > 1 else "normal"
+if mode == "missing":
+    print(json.dumps({"error": "Bluetooth is not available: no adapter", "unavailable": True}), flush=True)
+    sys.exit(0)
 if mode == "abort":
     os.kill(os.getpid(), signal.SIGABRT)
 

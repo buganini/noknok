@@ -15,7 +15,7 @@ Protocol, one JSON object per line.
            {"gatt": n, "services": […]} | {"gatt": n, "error": s}     answer to connect, see describe()
            {"update": address, "values": {handle: text}, "notifying": [handle, …]}
            {"update": address, "ended": s}      disconnected; s says why, "" when asked for
-           {"error": s}     scanning cannot work
+           {"error": s}     scanning cannot work; with "unavailable": true when this machine has no usable Bluetooth
 """
 from __future__ import annotations
 
@@ -292,7 +292,7 @@ class Worker:
         try:
             from bleak import BleakScanner
         except ImportError:
-            emit({"error": "the bleak package is not installed"})
+            emit({"error": "the bleak package is not installed", "unavailable": True})
             return
         loop = asyncio.get_running_loop()
         commands: asyncio.Queue = asyncio.Queue()
@@ -315,7 +315,7 @@ class Worker:
             try:
                 await scanner.start()
             except Exception as error:
-                emit({"error": f"Bluetooth is not available: {error}"})
+                emit({"error": f"Bluetooth is not available: {error}", "unavailable": True})
                 return
             try:
                 while True:
