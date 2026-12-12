@@ -88,7 +88,6 @@ python main.py
 - On macOS, BLE addresses are per-host UUIDs rather than MAC addresses, and
   the application noknok is started from (the terminal, for example) needs
   Bluetooth permission
-
 - No further discovery protocols are planned: they could not be tested
   against real devices
 - Nothing is saved or exported; every launch starts empty
