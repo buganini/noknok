@@ -76,6 +76,13 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(ble_worker.mesh(self.adv(service_uuids=[proxy])), [("Mesh", "Provisioned node (proxy)")])
         self.assertEqual(ble_worker.kind_of(self.adv(service_uuids=["0000180f-0000-1000-8000-00805f9b34fb"])), "")
 
+    def test_format_value(self):
+        self.assertEqual(ble_worker.format_value(b"Band\x00"), '42 61 6e 64 00  "Band"')
+        self.assertEqual(ble_worker.format_value(b"\x5a"), '5a  "Z"')
+        self.assertEqual(ble_worker.format_value(b"\xff\x01"), "ff 01")
+        self.assertEqual(ble_worker.format_value(b"\x01\x02"), "01 02")
+        self.assertEqual(ble_worker.format_value(b""), "(empty)")
+
     def test_gatt_tree(self):
         descriptor = types.SimpleNamespace(uuid="00002902-0000-1000-8000-00805f9b34fb", handle=13)
         characteristic = types.SimpleNamespace(uuid="00002a19-0000-1000-8000-00805f9b34fb", handle=11,
@@ -85,6 +92,8 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(ble_worker.gatt_tree([service], names), [
             ["Battery Service (180f)  handle 10", [
                 ["Battery Level (2a19)  [read, notify]  handle 11", [["2902  handle 13", []]]]]]])
+        self.assertEqual(ble_worker.gatt_tree([service], names, {11: "5a"})[0][1][0][0],
+                         "Battery Level (2a19)  [read, notify]  handle 11  = 5a")
 
 
 class ModuleTests(unittest.TestCase):
@@ -111,10 +120,40 @@ class ModuleTests(unittest.TestCase):
         tree = module.read_gatt(BAND)
         self.assertEqual(tree[1][0], "Battery Service (180f)  handle 10")
         self.assertEqual(tree[1][1][0][1][0][0], "Client Characteristic Configuration (2902)  handle 13")
+        self.assertEqual(module.read_gatt(BAND, values=True)[0][1][0][0],
+                         'Device Name (2a00)  [read]  handle 2  = 42 61 6e 64  "Band"')
         with self.assertRaises(ble.GattError) as raised:
             module.read_gatt(OTHER)
         self.assertEqual(str(raised.exception), "Device refused the connection")
         self.assertEqual(module.error, "")
+
+    def test_notifications(self):
+        store, module = self.module()
+        updates = []
+        module.on_update = lambda address, tree, ended: updates.append((address, tree, ended))
+        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
+        with self.assertRaises(ble.GattError):
+            module.start_notify(OTHER)
+        tree = module.start_notify(BAND)
+        self.assertTrue(tree[1][1][0][0].endswith("= (waiting)"))
+        self.assertTrue(wait_for(lambda: len(updates) >= 2))
+        self.assertEqual(updates[0][0], BAND)
+        self.assertIn("(#1)", updates[0][1][1][1][0][0])
+        self.assertIsNone(updates[0][2])
+        module.stop_notify(BAND)
+        self.assertTrue(wait_for(lambda: updates and updates[-1][2] == ""))
+        count = len(updates)
+        time.sleep(0.5)
+        self.assertEqual(len(updates), count)
+
+    def test_stopping_the_module_ends_subscriptions(self):
+        store, module = self.module()
+        updates = []
+        module.on_update = lambda address, tree, ended: updates.append(ended)
+        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
+        module.start_notify(BAND)
+        module.stop()
+        self.assertEqual(updates[-1], "BLE scanning was switched off")
 
     def test_expiry_spares_devices_with_a_gatt_read(self):
         store, module = self.module("once", expiry=0.6)

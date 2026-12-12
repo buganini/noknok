@@ -5,9 +5,14 @@ permission is killed by the system as soon as it uses CoreBluetooth, so this
 runs apart from the GUI.
 
 Protocol, one JSON object per line.
-  stdin:   {"cmd": "rescan"} | {"cmd": "gatt", "id": n, "address": a}; EOF ends the worker
+  stdin:   {"cmd": "rescan"} | {"cmd": "gatt", "id": n, "address": a, "values": bool}
+           {"cmd": "notify", "id": n, "address": a}   stay connected, subscribe to everything that notifies
+           {"cmd": "unnotify", "address": a}
+           EOF ends the worker
   stdout:  {"adv": address, "name": s, "kind": "" | "iBeacon" | "Mesh", "details": [[k, v], …]}
            {"gatt": n, "tree": [[label, children], …]} | {"gatt": n, "error": s}
+           {"notify": address, "tree": […]}           a subscribed value changed
+           {"notify": address, "ended": s}            the subscription is over; s says why, "" when asked for
            {"error": s}     scanning cannot work
 """
 from __future__ import annotations
@@ -20,6 +25,8 @@ import time
 
 REPORT_INTERVAL = 2.0  # at most one RSSI-only update per device in this time
 CONNECT_TIMEOUT = 10.0
+READ_TIMEOUT = 3.0     # per characteristic
+NOTIFY_INTERVAL = 0.3  # at most one tree update per subscription in this time
 
 # The few company identifiers worth naming; the rest are shown as numbers.
 COMPANIES = {
@@ -118,13 +125,30 @@ def advertisement_details(address: str, adv, names=None) -> list[tuple[str, str]
     return details
 
 
-def gatt_tree(services, names=None) -> list:
-    """[[label, children]] for service -> characteristic -> descriptor."""
+def format_value(data: bytes) -> str:
+    """Hex, plus the text when the bytes are printable UTF-8."""
+    if not data:
+        return "(empty)"
+    text = data.hex(" ")
+    try:
+        decoded = data.rstrip(b"\x00").decode("utf-8")
+    except UnicodeDecodeError:
+        return text
+    return f'{text}  "{decoded}"' if decoded and decoded.isprintable() else text
+
+
+def gatt_tree(services, names=None, values=None) -> list:
+    """[[label, children]] for service -> characteristic -> descriptor.
+
+    values: {characteristic handle: text} to show after the characteristics that were read.
+    """
     tree = []
     for service in services:
         characteristics = []
         for ch in service.characteristics:
             label = f"{uuid_label(ch.uuid, names)}  [{', '.join(ch.properties)}]  handle {ch.handle}"
+            if values and ch.handle in values:
+                label += f"  = {values[ch.handle]}"
             descriptors = [[f"{uuid_label(d.uuid, names)}  handle {d.handle}", []] for d in ch.descriptors]
             characteristics.append([label, descriptors])
         tree.append([f"{uuid_label(service.uuid, names)}  handle {service.handle}", characteristics])
@@ -135,6 +159,7 @@ class Worker:
     def __init__(self):
         self.devices = {}    # address -> BLEDevice, needed to connect
         self.reported = {}   # address -> (time, details without RSSI)
+        self.subscriptions = {}   # address -> task
 
     def detected(self, device, adv):
         address = device.address
@@ -148,7 +173,7 @@ class Worker:
         self.reported[address] = (now, stable)
         emit({"adv": address, "name": adv.local_name or device.name or "", "kind": kind_of(adv), "details": details})
 
-    async def gatt(self, request_id, address):
+    async def gatt(self, request_id, address, read_values=False):
         from bleak import BleakClient
         device = self.devices.get(address)
         if device is None:
@@ -156,13 +181,84 @@ class Worker:
             return
         try:
             async with BleakClient(device, timeout=CONNECT_TIMEOUT) as client:
-                tree = gatt_tree(client.services)
+                values = {}
+                if read_values:
+                    for service in client.services:
+                        for ch in service.characteristics:
+                            if "read" not in ch.properties:
+                                continue
+                            try:
+                                data = await asyncio.wait_for(client.read_gatt_char(ch), READ_TIMEOUT)
+                                values[ch.handle] = format_value(bytes(data))
+                            except (TimeoutError, asyncio.TimeoutError):
+                                values[ch.handle] = "(timed out)"
+                            except Exception as error:
+                                values[ch.handle] = f"(not readable: {str(error) or type(error).__name__})"
+                tree = gatt_tree(client.services, values=values)
         except (TimeoutError, asyncio.TimeoutError):
             emit({"gatt": request_id, "error": "Timed out connecting to the device"})
         except Exception as error:
             emit({"gatt": request_id, "error": str(error) or type(error).__name__})
         else:
             emit({"gatt": request_id, "tree": tree})
+
+    async def notify(self, request_id, address):
+        """Connect, subscribe to every notifying / indicating characteristic, report until told to stop."""
+        from bleak import BleakClient
+        device = self.devices.get(address)
+        if device is None:
+            emit({"gatt": request_id, "error": "The device is no longer in range"})
+            return
+        answered, reason = False, ""
+        gone, dirty = asyncio.Event(), asyncio.Event()
+        values, counts = {}, {}
+
+        def received(ch, data):
+            counts[ch.handle] = counts.get(ch.handle, 0) + 1
+            values[ch.handle] = f"{format_value(bytes(data))}  (#{counts[ch.handle]})"
+            dirty.set()
+
+        try:
+            async with BleakClient(device, timeout=CONNECT_TIMEOUT, disconnected_callback=lambda c: gone.set()) as client:
+                subscribed = 0
+                for service in client.services:
+                    for ch in service.characteristics:
+                        if not {"notify", "indicate"} & set(ch.properties):
+                            continue
+                        try:
+                            await client.start_notify(ch, received)
+                            values.setdefault(ch.handle, "(waiting)")
+                            subscribed += 1
+                        except Exception as error:
+                            values[ch.handle] = f"(cannot subscribe: {str(error) or type(error).__name__})"
+                if not subscribed:
+                    emit({"gatt": request_id, "error": "The device has no characteristic that notifies or indicates"
+                          if not values else "Could not subscribe to any characteristic"})
+                    return
+                emit({"gatt": request_id, "tree": gatt_tree(client.services, values=values)})
+                answered = True
+                while not gone.is_set():
+                    waiters = [asyncio.ensure_future(e.wait()) for e in (gone, dirty)]
+                    await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
+                    for w in waiters:
+                        w.cancel()
+                    if dirty.is_set():
+                        dirty.clear()
+                        emit({"notify": address, "tree": gatt_tree(client.services, values=values)})
+                        await asyncio.sleep(NOTIFY_INTERVAL)
+                reason = "The device disconnected"
+        except asyncio.CancelledError:
+            raise
+        except (TimeoutError, asyncio.TimeoutError):
+            reason = "Timed out connecting to the device"
+        except Exception as error:
+            reason = str(error) or type(error).__name__
+        finally:
+            self.subscriptions.pop(address, None)
+            if answered:
+                emit({"notify": address, "ended": reason})
+            elif reason:
+                emit({"gatt": request_id, "error": reason})
 
     async def main(self):
         try:
@@ -201,8 +297,15 @@ class Worker:
                     if command.get("cmd") == "rescan":
                         self.reported.clear()
                         break
+                    if command.get("cmd") == "notify" and command.get("address") not in self.subscriptions:
+                        task = asyncio.ensure_future(self.notify(command.get("id"), command.get("address")))
+                        self.subscriptions[command.get("address")] = task
+                        tasks.add(task)
+                        task.add_done_callback(tasks.discard)
+                    if command.get("cmd") == "unnotify" and command.get("address") in self.subscriptions:
+                        self.subscriptions[command["address"]].cancel()
                     if command.get("cmd") == "gatt":
-                        task = asyncio.ensure_future(self.gatt(command.get("id"), command.get("address")))
+                        task = asyncio.ensure_future(self.gatt(command.get("id"), command.get("address"), bool(command.get("values"))))
                         tasks.add(task)
                         task.add_done_callback(tasks.discard)
             finally:

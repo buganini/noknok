@@ -43,11 +43,42 @@ def advertise():
         time.sleep(0.3)
 
 
+subscribed = threading.Event()
+
+
+def notify():
+    count = 0
+    while True:
+        subscribed.wait()
+        count += 1
+        tree = json.loads(json.dumps(TREE))
+        tree[1][1][0][0] += f"  = {90 - count:02x}  (#{count})"
+        emit({"notify": "AA:BB:CC:00:00:01", "tree": tree})
+        time.sleep(0.2)
+
+
 threading.Thread(target=advertise, daemon=True).start()
+threading.Thread(target=notify, daemon=True).start()
 for line in sys.stdin:
     command = json.loads(line)
+    if command["cmd"] == "notify":
+        if command["address"].endswith("01"):
+            tree = json.loads(json.dumps(TREE))
+            tree[1][1][0][0] += "  = (waiting)"
+            emit({"gatt": command["id"], "tree": tree})
+            subscribed.set()
+        else:
+            emit({"gatt": command["id"], "error": "The device has no characteristic that notifies or indicates"})
+    if command["cmd"] == "unnotify":
+        subscribed.clear()
+        time.sleep(0.3)
+        emit({"notify": command["address"], "ended": ""})
     if command["cmd"] == "gatt":
         if command["address"].endswith("01"):
-            emit({"gatt": command["id"], "tree": TREE})
+            tree = json.loads(json.dumps(TREE))
+            if command.get("values"):
+                tree[0][1][0][0] += '  = 42 61 6e 64  "Band"'
+                tree[1][1][0][0] += "  = 5a"
+            emit({"gatt": command["id"], "tree": tree})
         else:
             emit({"gatt": command["id"], "error": "Device refused the connection"})

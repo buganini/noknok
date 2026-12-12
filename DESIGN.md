@@ -77,7 +77,9 @@ GATT services and characteristics:
 - On demand only: a "Read GATT" button in the details pane of a BLE device. Connecting to every advertiser automatically would be slow and intrusive, and many devices refuse connections or allow only one at a time
 - Connect with `BleakClient` using the `BLEDevice` kept from the scan (required on macOS, where there is no address to connect to), with a timeout of about 10 s, enumerate, then disconnect
 - Lists every service, its characteristics and their descriptors: UUID, the standard name where the UUID is a known one (`bleak.uuids`), handle, and the characteristic properties (read / write / write-without-response / notify / indicate)
-- Enumeration only: no characteristic values are read and nothing is written, so no pairing prompt is triggered
+- "Read GATT" only enumerates: nothing is read or written, so no pairing prompt is triggered
+- "Read values" connects again and also reads every characteristic with the read property (3 s timeout each); the value is shown after the characteristic as hex, plus the text when it is printable UTF-8. A protected characteristic may make the system ask to pair, which is why this is a separate button
+- "Enable notifications" (nRF Connect's wording) stays connected and subscribes to every characteristic with the notify or indicate property; each new value replaces the previous one, with a running count. "Disable notifications" unsubscribes and disconnects. While subscribed the two read buttons are disabled, since the device is already connected. Subscribing writes the characteristic's CCCD, the only write noknok ever makes
 - The result is kept in memory with the device and shown until the device goes away; it is not refreshed automatically. Errors (not connectable, timeout, disconnected) are shown in the block
 - A device usually stops advertising while connected, and may not resume at once. A device with a GATT result, or one being read, is therefore exempt from the 60 s expiry
 
@@ -228,4 +230,3 @@ The Protocols column is `sources (application protocols)`, e.g. `DNS-SD, WS-Disc
 ## 8. Open questions
 
 1. Turning a protocol off removes its results from the list. The alternative is to keep them and only stop scanning
-2. GATT listing does not read characteristic values. Reading the readable ones (device name, Device Information, battery level) would be useful but can trigger pairing prompts on protected characteristics; could be a separate "Read values" action

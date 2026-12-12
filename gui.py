@@ -164,9 +164,11 @@ class GattSession:
         self.state.busy = False
         self.state.error = ""
         self.state.rev = 0
+        self.state.subscribed = False
         self.tree: list | None = None   # [[label, children], …]; None until read
 
-    def fetch(self, ble, address: str):
+    def subscribe(self, ble, address: str):
+        """Stay connected and show notifications as they arrive."""
         state = self.state
         if state.busy:
             return
@@ -174,7 +176,37 @@ class GattSession:
 
         def work():
             try:
-                self.tree = ble.read_gatt(address)
+                self.tree = ble.start_notify(address)
+                state.subscribed = True
+            except discovery.ble.GattError as error:
+                state.error = str(error)
+            except Exception:
+                log.exception("GATT subscription failed")
+                state.error = "Unexpected error while subscribing"
+            finally:
+                state.busy = False
+                state.rev += 1
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def update(self, tree, ended):
+        """From the BLE module: a new value arrived, or the subscription ended."""
+        if tree is not None:
+            self.tree = tree
+        if ended is not None:
+            self.state.subscribed = False
+            self.state.error = ended
+        self.state.rev += 1
+
+    def fetch(self, ble, address: str, values: bool = False):
+        state = self.state
+        if state.busy:
+            return
+        state.busy, state.error = True, ""
+
+        def work():
+            try:
+                self.tree = ble.read_gatt(address, values)
             except discovery.ble.GattError as error:
                 state.error = str(error)
             except Exception:
@@ -202,7 +234,13 @@ def gatt_panel(session: GattSession, ble, address: str):
     state = session.state
     state.rev  # redraw when a read finishes
     with HBox():
-        Button("Read GATT", disabled=state.busy).click(lambda e: session.fetch(ble, address))
+        idle = not (state.busy or state.subscribed)
+        Button("Read GATT", disabled=not idle).click(lambda e: session.fetch(ble, address))
+        Button("Read values", disabled=not idle).click(lambda e: session.fetch(ble, address, True))
+        if state.subscribed:
+            Button("Disable notifications").click(lambda e: ble.stop_notify(address))
+        else:
+            Button("Enable notifications", disabled=state.busy).click(lambda e: session.subscribe(ble, address))
         if state.busy:
             Label("Connecting to the device…")
         elif state.error:
@@ -296,6 +334,8 @@ class NoknokApp(Application):
         self._onvif: dict[str, OnvifSession] = {}
         self._gatt: dict[str, GattSession] = {}
         self.ble = next((d for d in self.discoveries if isinstance(d, discovery.Ble)), None)
+        if self.ble:
+            self.ble.on_update = self._gatt_update
         self._tasks: queue.Queue = queue.Queue()
         self._running: list = []
         self._arp_wake = threading.Event()
@@ -380,6 +420,11 @@ class NoknokApp(Application):
             time.sleep(REDRAW_INTERVAL)
 
     # -- actions -----------------------------------------------------------
+
+    def _gatt_update(self, address, tree, ended):
+        session = self._gatt.get(address)
+        if session:
+            session.update(tree, ended)
 
     def rescan(self, e):
         self._tasks.put((self._rescan,))
