@@ -55,14 +55,13 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 - Multicast responses are randomly delayed by the spec (default leisure about 5 s), so the listen window is longer than for WSD / SSDP
 - Plain CoAP on 5683 only; CoAPS (DTLS, 5684) is out of scope
 
-**BLE advertisements** (Bluetooth Low Energy, via `bleak`) — off by default
+**BLE advertisements** (Bluetooth Low Energy, via `bleak`)
 - Passive/active scan with `BleakScanner`; each advertisement updates the device it came from
 - Yields: address, local name, RSSI, TX power, service UUIDs, service data, manufacturer data (company ID resolved to a name where known)
 - Scanning itself never connects. GATT is read on demand, one device at a time (below)
 - BLE devices have no IP, so they are keyed by their BLE address and do not merge with IP devices. On macOS CoreBluetooth hides the real MAC and gives a per-host UUID instead; that UUID is the key there
 - Many devices rotate random addresses, so BLE entries expire when not seen for about 60 s; without this the list only grows
 - RSSI changes on every advertisement; updates go through the same redraw throttle as everything else
-- Off by default because enabling it makes macOS ask for Bluetooth permission, and because a busy environment adds dozens of unrelated devices
 - Runs continuously while enabled, like DNS-SD; "Rescan" restarts the scanner
 
 While BLE is on, an "Anonymous BLE" checkbox (off by default) appears after it. Unless it is checked, devices that have never advertised a name are ignored: they are most of what a scan sees and are rarely what one is looking for. iBeacons and Mesh nodes are listed regardless, named or not.
@@ -182,7 +181,7 @@ Device merging: a new record joins an existing device when any of its keys (IP /
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ [x] DNS-SD  [x] WS-Discovery  [x] SSDP  [x] CoAP  [ ] BLE            │
+│ [x] DNS-SD  [x] WS-Discovery  [x] SSDP  [x] CoAP  [x] BLE            │
 │ [Rescan]  [Filter: ____________]                          12 devices │
 ├───────────────────────────────────┬──────────────────────────────────┤
 │ Address       Name     MAC  Proto  #│ Living-Room-Cam                  │
@@ -203,7 +202,7 @@ PUI mapping:
 
 - `Window` > `VBox`: a protocol row, a toolbar `HBox` (`Button`, `TextField`, `Label`) and a `Splitter`
 - Protocol row: one `Checkbox` per discovery module, generated from the module list, each bound to its own state flag
-  - Initial value is the module's `default_enabled`: on for DNS-SD, WS-Discovery, SSDP and CoAP, off for BLE
+  - Initial value is the module's `default_enabled`: on for every module
   - Only enabled modules run. Turning one off stops it and removes its services from the list; a device left with no services disappears
   - Turning one on starts it. Any toggle then triggers a rescan of every enabled module, the same as pressing "Rescan"
   - Not persisted: every launch starts from the defaults

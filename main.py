@@ -1,4 +1,22 @@
-from gui import NoknokApp
+import sys
+
+VERSION = "0.1.0"
+BLE_WORKER_FLAG = "--ble-worker"
+
+
+def main():
+    if BLE_WORKER_FLAG in sys.argv[1:]:
+        # A packaged build has no Python interpreter to run the worker module
+        # with, so the application's own executable doubles as the BLE worker.
+        from discovery import ble_worker
+        ble_worker.run()
+        return
+    if "--version" in sys.argv[1:]:
+        print(VERSION)
+        return
+    from gui import NoknokApp
+    NoknokApp().run()
+
 
 if __name__ == "__main__":
-    NoknokApp().run()
+    main()

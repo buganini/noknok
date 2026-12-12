@@ -30,8 +30,9 @@ class GattError(Exception):
 
 class Ble(Discovery):
     name = "BLE"
-    default_enabled = False
-    command = [sys.executable, "-m", "discovery.ble_worker"]
+    # In a packaged build the executable is the application itself (see main.py).
+    command = ([sys.executable, "--ble-worker"] if getattr(sys, "frozen", False)
+               else [sys.executable, "-m", "discovery.ble_worker"])
     expiry = EXPIRY
     anonymous = False   # also list devices that advertise no name
 
@@ -59,7 +60,9 @@ class Ble(Discovery):
         self._seen, self._keep, self._names, self._kinds = {}, set(), {}, {}
         self.error = ""
         try:
-            process = subprocess.Popen(self.command, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            process = subprocess.Popen(self.command, cwd=ROOT if os.path.isdir(ROOT) else None,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
         except OSError as error:
             self._fail(f"Cannot start the BLE worker: {error}")
@@ -139,12 +142,14 @@ class Ble(Discovery):
     def _advertisement(self, message):
         address = message["adv"]
         name = message.get("name") or self._names.get(address, "")
-        kind = message.get("kind") or ""
+        # A beacon often alternates its beacon frame with other advertisements,
+        # so what it was recognised as is remembered like its name.
+        kind = message.get("kind") or self._kinds.get(address, "")
         if name:
             self._names[address] = name
         if kind:
             self._kinds[address] = kind
-        if not (name or kind or self.anonymous or address in self._kinds):
+        if not (name or kind or self.anonymous):
             return
         self._seen[address] = time.monotonic()
         self.store.report(

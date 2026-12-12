@@ -305,5 +305,14 @@ class Worker:
                     pass
 
 
-if __name__ == "__main__":
+def run():
+    # A windowed (no console) build starts without standard streams of its own.
+    if sys.stdin is None:
+        sys.stdin = open(0, encoding="utf-8")
+    if sys.stdout is None:
+        sys.stdout = open(1, "w", encoding="utf-8")
     asyncio.run(Worker().main())
+
+
+if __name__ == "__main__":
+    run()

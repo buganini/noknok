@@ -26,7 +26,8 @@ def parse_arp(text: str) -> dict[str, str]:
 def read_arp() -> dict[str, str]:
     command = ["arp", "-a"] if sys.platform == "win32" else ["arp", "-an"]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=5,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired):
         return {}
     return parse_arp(result.stdout)
