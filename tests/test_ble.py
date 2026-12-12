@@ -47,6 +47,35 @@ class FormatTests(unittest.TestCase):
             ("Manufacturer", "Apple (0x004c): 1005"), ("Manufacturer", "0x1234: 01"),
             ("Service", "Battery Service (180f)"), ("Service data", "fe95: ab")])
 
+    def adv(self, **kwargs):
+        fields = dict(local_name=None, rssi=None, tx_power=None, manufacturer_data={}, service_uuids=[], service_data={})
+        return types.SimpleNamespace(**{**fields, **kwargs})
+
+    def test_ibeacon(self):
+        frame = bytes.fromhex("0215" "e2c56db5dffb48d2b060d0f5a71096e0" "0001" "ff02" "c5")
+        adv = self.adv(manufacturer_data={0x004C: frame})
+        self.assertEqual(ble_worker.kind_of(adv), "iBeacon")
+        self.assertEqual(ble_worker.ibeacon(adv), [
+            ("iBeacon UUID", "e2c56db5-dffb-48d2-b060-d0f5a71096e0"), ("iBeacon major", "1"),
+            ("iBeacon minor", "65282"), ("iBeacon power", "-59 dBm at 1 m")])
+        # Other Apple frames (Continuity) and short ones are not iBeacons.
+        self.assertEqual(ble_worker.ibeacon(self.adv(manufacturer_data={0x004C: b"\x10\x05\x01"})), [])
+        self.assertEqual(ble_worker.ibeacon(self.adv(manufacturer_data={0x004C: frame[:10]})), [])
+        self.assertEqual(ble_worker.ibeacon(self.adv(manufacturer_data={0x0059: frame})), [])
+
+    def test_mesh(self):
+        provisioning = "00001827-0000-1000-8000-00805f9b34fb"
+        proxy = "00001828-0000-1000-8000-00805F9B34FB"
+        adv = self.adv(service_uuids=[provisioning], service_data={provisioning: bytes(range(16)) + b"\x00\x20"})
+        self.assertEqual(ble_worker.kind_of(adv), "Mesh")
+        self.assertEqual(ble_worker.mesh(adv), [("Mesh", "Unprovisioned device"),
+                                                ("Mesh device UUID", bytes(range(16)).hex()), ("Mesh OOB info", "0x0020")])
+        adv = self.adv(service_data={proxy: b"\x00" + bytes(range(8))})
+        self.assertEqual(ble_worker.mesh(adv), [("Mesh", "Provisioned node (proxy)"),
+                                                ("Mesh network id", bytes(range(8)).hex())])
+        self.assertEqual(ble_worker.mesh(self.adv(service_uuids=[proxy])), [("Mesh", "Provisioned node (proxy)")])
+        self.assertEqual(ble_worker.kind_of(self.adv(service_uuids=["0000180f-0000-1000-8000-00805f9b34fb"])), "")
+
     def test_gatt_tree(self):
         descriptor = types.SimpleNamespace(uuid="00002902-0000-1000-8000-00805f9b34fb", handle=13)
         characteristic = types.SimpleNamespace(uuid="00002a19-0000-1000-8000-00805f9b34fb", handle=11,
@@ -73,7 +102,9 @@ class ModuleTests(unittest.TestCase):
         self.assertTrue(wait_for(lambda: len(store.snapshot()) == 2))
         band = next(d for d in store.snapshot() if d.ip == BAND)
         service, = band.services.values()
-        self.assertEqual((band.name, service.source, service.extra), ("Fake Band", "BLE", {"ble": BAND}))
+        self.assertEqual((band.name, service.source, service.type, service.extra), ("Fake Band", "BLE", "BLE", {"ble": BAND}))
+        other = next(d for d in store.snapshot() if d.ip == OTHER)
+        self.assertEqual([s.type for s in other.services.values()], ["iBeacon"])
         self.assertIn(("Service", "Battery Service (180f)"), service.details)
         tree = module.read_gatt(BAND)
         self.assertEqual(tree[1][0], "Battery Service (180f)  handle 10")

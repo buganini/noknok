@@ -36,7 +36,7 @@ def advertise():
         emit({"adv": "AA:BB:CC:00:00:01", "name": "Fake Band",
               "details": [["Address", "AA:BB:CC:00:00:01"], ["Local name", "Fake Band"], ["RSSI", "-60 dBm"],
                           ["Service", "Battery Service (180f)"]]})
-        emit({"adv": "AA:BB:CC:00:00:02", "name": "", "details": [["Address", "AA:BB:CC:00:00:02"]]})
+        emit({"adv": "AA:BB:CC:00:00:02", "name": "", "kind": "iBeacon", "details": [["Address", "AA:BB:CC:00:00:02"]]})
         if mode == "once":
             return
         time.sleep(0.3)

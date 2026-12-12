@@ -37,7 +37,7 @@ Beyond listing what a protocol announces, noknok does extra work for these:
 | **UPnP** | The device description XML is fetched to show friendly name, manufacturer, model, serial number, device and service types, and the presentation URL (with an "Open in browser" button). |
 | **CoAP** | Large resource lists are fetched block by block (Block2), and the CoRE link format is parsed. |
 | **DNS-SD** | `_http` / `_https` services get an "Open in browser" button. |
-| **Bluetooth LE** | "Read GATT" connects to the device and lists its **services, characteristics and descriptors** as a tree, with standard names, handles and characteristic properties. Values are not read. |
+| **Bluetooth LE** | **iBeacon** frames are recognised and decoded: proximity UUID, major, minor and measured power. **Bluetooth Mesh** nodes are recognised through the Mesh Provisioning (unprovisioned device: device UUID, OOB info) and Mesh Proxy (provisioned node: network ID or node identity) services. "Read GATT" connects to the device and lists its **services, characteristics and descriptors** as a tree, with standard names, handles and characteristic properties. Values are not read. |
 
 ### ONVIF details
 
@@ -76,6 +76,9 @@ python main.py
   real hardware
 - BLE devices are not merged with IP devices, and are dropped when they have
   not advertised for 60 seconds (many rotate their address)
+- Mesh nodes are only seen when they advertise the Provisioning or Proxy
+  service; relay-only nodes use an advertising type that scan APIs do not
+  pass on
 - On macOS, BLE addresses are per-host UUIDs rather than MAC addresses, and
   the application noknok is started from (the terminal, for example) needs
   Bluetooth permission

@@ -65,6 +65,10 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 - Off by default because enabling it makes macOS ask for Bluetooth permission, and because a busy environment adds dozens of unrelated devices
 - Runs continuously while enabled, like DNS-SD; "Rescan" restarts the scanner
 
+Recognised advertisement kinds (shown as the service type instead of "BLE"):
+- iBeacon: Apple manufacturer data starting `02 15`; proximity UUID, major, minor, measured power
+- Bluetooth Mesh: service 0x1827 (unprovisioned device; device UUID and OOB info from the service data) or 0x1828 (provisioned node with a proxy; network ID or node identity). Mesh's own advertising bearer (AD types 0x29–0x2B) is not exposed by scan APIs, so relay-only nodes are not recognised
+
 Bluetooth is used only by a worker process (`discovery/ble_worker.py`, JSON lines over stdin / stdout). On macOS a process without Bluetooth permission is killed by the system the moment it touches CoreBluetooth; in a separate process that ends the scan with a message instead of taking the GUI down.
 
 GATT services and characteristics:

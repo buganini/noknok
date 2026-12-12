@@ -6,7 +6,7 @@ runs apart from the GUI.
 
 Protocol, one JSON object per line.
   stdin:   {"cmd": "rescan"} | {"cmd": "gatt", "id": n, "address": a}; EOF ends the worker
-  stdout:  {"adv": address, "name": s, "details": [[k, v], …]}
+  stdout:  {"adv": address, "name": s, "kind": "" | "iBeacon" | "Mesh", "details": [[k, v], …]}
            {"gatt": n, "tree": [[label, children], …]} | {"gatt": n, "error": s}
            {"error": s}     scanning cannot work
 """
@@ -49,6 +49,55 @@ def uuid_label(uuid: str, names=None) -> str:
     return f"{name} ({short})"
 
 
+MESH_PROVISIONING = "00001827" + BASE_UUID_TAIL
+MESH_PROXY = "00001828" + BASE_UUID_TAIL
+MESH_PROXY_KINDS = {0: "Network ID", 1: "Node identity", 2: "Private network identity", 3: "Private node identity"}
+
+
+def ibeacon(adv) -> list[tuple[str, str]]:
+    """Proximity UUID, major, minor and measured power of an iBeacon frame, or []."""
+    data = bytes(adv.manufacturer_data.get(0x004C, b""))
+    if len(data) < 23 or data[0] != 0x02 or data[1] != 0x15:
+        return []
+    u = data[2:18].hex()
+    power = int.from_bytes(data[22:23], "big", signed=True)
+    return [("iBeacon UUID", f"{u[:8]}-{u[8:12]}-{u[12:16]}-{u[16:20]}-{u[20:]}"),
+            ("iBeacon major", str(int.from_bytes(data[18:20], "big"))),
+            ("iBeacon minor", str(int.from_bytes(data[20:22], "big"))),
+            ("iBeacon power", f"{power} dBm at 1 m")]
+
+
+def mesh(adv) -> list[tuple[str, str]]:
+    """What a Bluetooth Mesh node says about itself over the GATT bearer, or [].
+
+    Only nodes advertising the Mesh Provisioning (unprovisioned) or Mesh Proxy
+    (provisioned) service can be seen; the mesh's own advertising bearer is
+    not passed on by the operating systems' scan APIs.
+    """
+    uuids = {u.lower() for u in adv.service_uuids} | {u.lower() for u in adv.service_data}
+    data = {u.lower(): bytes(d) for u, d in adv.service_data.items()}
+    if MESH_PROVISIONING in uuids:
+        out = [("Mesh", "Unprovisioned device")]
+        payload = data.get(MESH_PROVISIONING, b"")
+        if len(payload) >= 16:
+            out.append(("Mesh device UUID", payload[:16].hex()))
+        if len(payload) >= 18:
+            out.append(("Mesh OOB info", f"0x{int.from_bytes(payload[16:18], 'big'):04x}"))
+        return out
+    if MESH_PROXY in uuids:
+        out = [("Mesh", "Provisioned node (proxy)")]
+        payload = data.get(MESH_PROXY, b"")
+        if payload:
+            kind = MESH_PROXY_KINDS.get(payload[0], f"type {payload[0]}")
+            out.append((f"Mesh {kind.lower()}", payload[1:].hex()))
+        return out
+    return []
+
+
+def kind_of(adv) -> str:
+    return "iBeacon" if ibeacon(adv) else "Mesh" if mesh(adv) else ""
+
+
 def advertisement_details(address: str, adv, names=None) -> list[tuple[str, str]]:
     details = [("Address", address)]
     if adv.local_name:
@@ -57,6 +106,7 @@ def advertisement_details(address: str, adv, names=None) -> list[tuple[str, str]
         details.append(("RSSI", f"{adv.rssi} dBm"))
     if adv.tx_power is not None:
         details.append(("Tx power", f"{adv.tx_power} dBm"))
+    details += ibeacon(adv) + mesh(adv)
     for company, data in adv.manufacturer_data.items():
         name = COMPANIES.get(company)
         label = f"{name} (0x{company:04x})" if name else f"0x{company:04x}"
@@ -96,7 +146,7 @@ class Worker:
         if last and last[1] == stable and now - last[0] < REPORT_INTERVAL:
             return
         self.reported[address] = (now, stable)
-        emit({"adv": address, "name": adv.local_name or device.name or "", "details": details})
+        emit({"adv": address, "name": adv.local_name or device.name or "", "kind": kind_of(adv), "details": details})
 
     async def gatt(self, request_id, address):
         from bleak import BleakClient

@@ -132,7 +132,7 @@ class Ble(Discovery):
         self.store.report(
             addresses=[address],
             names={name: 40} if name else None,
-            service=Service(source=self.name, id=address, name=name, type="BLE",
+            service=Service(source=self.name, id=address, name=name, type=message.get("kind") or "BLE",
                             details=[tuple(d) for d in message.get("details", [])],
                             extra={"ble": address}),
         )
