@@ -5,12 +5,14 @@ import logging
 import os
 import sys
 import queue
+import subprocess
 import threading
 import time
 
 from PUI.PySide6 import *
 
 import discovery
+import hostenv
 import onvif
 from discovery.arp import read_arp
 from store import Device, Store
@@ -80,6 +82,19 @@ def _multi(key: str, values) -> list[tuple[str, str]]:
     return [(key if i == 0 else "", value) for i, value in enumerate(values)]
 
 
+def open_url(url):
+    if hostenv.in_appimage():
+        # The host's xdg-open, with the host's environment rather than the bundled libraries.
+        if url.startswith(("http://", "https://")):
+            try:
+                subprocess.Popen(["xdg-open", url], env=hostenv.external_process_environment(),
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError as error:
+                log.warning("Could not open %s: %s", url, error)
+        return
+    OpenURL(url)
+
+
 def fields(rows, url=""):
     """Two-column key / value list; values can be selected and copied.
 
@@ -93,7 +108,7 @@ def fields(rows, url=""):
             Label("URL").grid(row=len(rows), column=0)
             with HBox().grid(row=len(rows), column=1):
                 Label(url, selectable=True)
-                Button("Open in browser").click(lambda e: OpenURL(url))
+                Button("Open in browser").click(lambda e: open_url(url))
                 Spacer()
 
 

@@ -43,6 +43,11 @@ TOOLS = {
 APP_RUN = '''#!/bin/sh
 set -eu
 root="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+# The host's own programs (arp, xdg-open) must not inherit the bundled
+# libraries: keep the environment as it was, for them.
+unset NOKNOK_HOST_ENV
+NOKNOK_HOST_ENV="$(env -0 | base64 -w0)"
+export NOKNOK_HOST_ENV
 # What the application starts its BLE worker with: the launcher, not the bare
 # executable, which would run on the host's loader.
 export NOKNOK_LAUNCHER="$root/bin/{name}"
@@ -122,8 +127,10 @@ def external_dependencies(files, internal, environment):
         for line in result.stdout.splitlines():
             match = re.match(r"\s*(?:\S+\s+=>\s+)?(/.*?)\s+\(0x[0-9a-f]+\)", line)
             if match:
-                path = Path(match.group(1)).resolve()
-                if not path.is_relative_to(internal.resolve()):
+                # Keep the name the library is looked up by (libGL.so.1, not
+                # libGL.so.1.7.0): lib4bin stores the file and links that name to it.
+                path = Path(match.group(1))
+                if not path.resolve().is_relative_to(internal.resolve()):
                     dependencies.add(path)
     return sorted(dependencies)
 
@@ -131,7 +138,7 @@ def external_dependencies(files, internal, environment):
 def build_appimage(onedir, name, version, output_dir, cache, icon=None):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Linux AppImage packaging supports native x86_64 builds only")
-    for command in ("bash", "file", "readelf", "patchelf", "ldd"):   # what sharun's lib4bin needs
+    for command in ("bash", "file", "readelf", "patchelf", "ldd", "env", "base64"):   # what sharun's lib4bin needs
         if not shutil.which(command):
             raise RuntimeError(f"Missing build tool: {command} (on Ubuntu: sudo apt install file binutils patchelf)")
     onedir = Path(onedir).resolve()
