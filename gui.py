@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import queue
 import threading
 import time
@@ -357,6 +358,27 @@ class NoknokApp(Application):
             self.state(f"enabled{i}").change(lambda on, d=d: self._tasks.put((self._set_enabled, d, on)))
 
     # -- lifecycle ---------------------------------------------------------
+
+    def update(self, prev=None):
+        if not self.ui and sys.platform.startswith("linux"):
+            # Before any window exists: the identity a desktop matches the
+            # window to its launcher (and so to its icon) by.
+            from PySide6.QtGui import QGuiApplication, QIcon
+            from PySide6.QtWidgets import QApplication
+            from linux_desktop import DESKTOP_ID, register_linux_desktop
+            QGuiApplication.setApplicationName(DESKTOP_ID)
+            QGuiApplication.setDesktopFileName(DESKTOP_ID)
+            if os.path.exists(ICON):
+                try:
+                    register_linux_desktop(ICON)
+                except OSError as error:
+                    log.warning("Could not register the desktop launcher: %s", error)
+            # PUI would create QApplication([]), which PySide fills with a script
+            # path; X11 takes the WM_CLASS instance from argv[0].
+            self.ui = QApplication([DESKTOP_ID])
+            if self.icon:
+                self.ui.setWindowIcon(QIcon(self.icon))
+        return super().update(prev)
 
     def run(self, **kwargs):
         for d in self.discoveries:

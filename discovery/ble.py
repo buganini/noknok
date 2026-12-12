@@ -31,7 +31,9 @@ class GattError(Exception):
 class Ble(Discovery):
     name = "BLE"
     # In a packaged build the executable is the application itself (see main.py).
-    command = ([sys.executable, "--ble-worker"] if getattr(sys, "frozen", False)
+    # An AppImage names its launcher in NOKNOK_LAUNCHER: the bare executable
+    # would not run on the bundled C library.
+    command = ([os.environ.get("NOKNOK_LAUNCHER") or sys.executable, "--ble-worker"] if getattr(sys, "frozen", False)
                else [sys.executable, "-m", "discovery.ble_worker"])
     expiry = EXPIRY
     always_listed = {"iBeacon"}   # kinds that are not marked anonymous when they have no name
