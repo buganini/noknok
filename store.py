@@ -217,6 +217,12 @@ class Store:
                 dev_id = self._alias[dev_id]
             return dev_id if dev_id in self._devices else None
 
+    def get(self, dev_id) -> Device | None:
+        """Copy of one device, following merges; None when it is gone."""
+        with self._lock:
+            dev = self._devices.get(self.resolve(dev_id))
+            return dev.copy() if dev else None
+
     def snapshot(self) -> list[Device]:
         """Copies of all devices, sorted by address."""
         with self._lock:

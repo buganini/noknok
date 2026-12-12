@@ -77,10 +77,6 @@ def _multi(key: str, values) -> list[tuple[str, str]]:
     return [(key if i == 0 else "", value) for i, value in enumerate(values)]
 
 
-# The details pane is built by plain functions inside the application view.
-# PUI keeps a nested PUIView instance alive across redraws, constructor
-# arguments included, so a view per device would keep showing the first one.
-
 def fields(rows):
     """Two-column key / value list; values can be selected and copied."""
     with Grid(gap=4):
@@ -160,39 +156,61 @@ def onvif_panel(session: OnvifSession, endpoint: str, device_url: str):
                 Label(profile.error or "No stream URI", selectable=True)
 
 
-def device_details(dev: Device, onvif_sessions: dict):
-    """Everything known about one device, grouped by discovery protocol."""
-    with VBox():
-        Label(dev.name or dev.ip, selectable=True).style(fontSize=20, fontWeight=FontWeight.Bold)
-        rows = _multi("Addresses", dev.sorted_addresses) + _multi("Host names", sorted(dev.hostnames))
-        if dev.mac:
-            rows.append(("MAC", dev.mac))
-        rows.append(("First seen", _clock(dev.first_seen)))
-        rows.append(("Last seen", _clock(dev.last_seen)))
-        fields(rows)
+class DeviceDetails(PUIView):
+    """Everything known about the selected device, grouped by discovery protocol.
 
-        source = None
-        for svc in sorted(dev.services.values(), key=lambda s: (s.source, s.type, s.name)):
-            if svc.source != source:
-                source = svc.source
-                Divider()
-                Label(source).style(fontSize=16, fontWeight=FontWeight.Bold)
-            title = svc.type or svc.name
-            if svc.port:
-                title += f" :{svc.port}"
-            Label(title, selectable=True).style(fontWeight=FontWeight.Bold)
-            rows = list(svc.details)
-            if svc.url:
-                rows.append(("URL", svc.url))
-            fields(rows)
-            session = onvif_sessions.get(svc.id)
-            if svc.extra.get("onvif") and session:
-                onvif_panel(session, svc.id, svc.extra["onvif"])
-            if svc.url:
-                with HBox():
-                    Button("Open in browser").click(lambda e, url=svc.url: OpenURL(url))
-                    Spacer()
-        Spacer()
+    PUI keeps a nested view's instance (and so its constructor arguments)
+    across redraws, so the view is given the application and reads which
+    device to show from its state.
+    """
+
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+
+    def content(self):
+        app = self.app
+        app.state.rev  # redraw whenever the store changes
+        dev = app.store.get(app.state.selected)
+        with VBox():
+            if dev is None:
+                Label("Select a device to see its details.")
+                Spacer()
+            else:
+                device_details(dev, app._onvif)
+
+
+def device_details(dev: Device, onvif_sessions: dict):
+    Label(dev.name or dev.ip, selectable=True).style(fontSize=20, fontWeight=FontWeight.Bold)
+    rows = _multi("Addresses", dev.sorted_addresses) + _multi("Host names", sorted(dev.hostnames))
+    if dev.mac:
+        rows.append(("MAC", dev.mac))
+    rows.append(("First seen", _clock(dev.first_seen)))
+    rows.append(("Last seen", _clock(dev.last_seen)))
+    fields(rows)
+
+    source = None
+    for svc in sorted(dev.services.values(), key=lambda s: (s.source, s.type, s.name)):
+        if svc.source != source:
+            source = svc.source
+            Divider()
+            Label(source).style(fontSize=16, fontWeight=FontWeight.Bold)
+        title = svc.type or svc.name
+        if svc.port:
+            title += f" :{svc.port}"
+        Label(title, selectable=True).style(fontWeight=FontWeight.Bold)
+        rows = list(svc.details)
+        if svc.url:
+            rows.append(("URL", svc.url))
+        fields(rows)
+        session = onvif_sessions.get(svc.id)
+        if svc.extra.get("onvif") and session:
+            onvif_panel(session, svc.id, svc.extra["onvif"])
+        if svc.url:
+            with HBox():
+                Button("Open in browser").click(lambda e, url=svc.url: OpenURL(url))
+                Spacer()
+    Spacer()
 
 
 class NoknokApp(Application):
@@ -307,7 +325,6 @@ class NoknokApp(Application):
 
         selected_id = self.store.resolve(self.state.selected)
         self.adapter.alias = (self.state.selected, selected_id) if selected_id else None
-        selected = next((d for d in devices if d.id == selected_id), None)
 
         count = f"{len(devices)} devices"
         if len(visible) != len(devices):
@@ -327,9 +344,4 @@ class NoknokApp(Application):
                 with Splitter().layout(weight=1):
                     Table(self.adapter, selection=self.state("selected"))
                     with Scroll():
-                        if selected:
-                            device_details(selected, self._onvif)
-                        else:
-                            with VBox():
-                                Label("Select a device to see its details.")
-                                Spacer()
+                        DeviceDetails(self)
