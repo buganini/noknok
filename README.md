@@ -17,7 +17,7 @@ scan; toggling one rescans, and unchecking one removes its results.
 | **WS-Discovery** | ONVIF cameras, Windows hosts, WSD printers and scanners | SOAP `Probe` to 239.255.255.250:3702, `Resolve` when no address is given | Endpoint, types, scopes, XAddrs |
 | **SSDP / UPnP** | Routers, TVs, media renderers, DIAL devices | `M-SEARCH ssdp:all` to 239.255.255.250:1900 | Server, search targets, description URL |
 | **CoAP** | IoT devices | `GET /.well-known/core` to 224.0.1.187:5683 | One row per resource with its attributes |
-| **Bluetooth LE** (off by default) | Wearables, sensors, beacons, anything advertising | Passive advertisement scan through [bleak](https://github.com/hbldh/bleak) | Address, local name, RSSI, manufacturer data, service UUIDs and service data |
+| **Bluetooth LE** (off by default) | Wearables, sensors, beacons, anything advertising. Devices that advertise no name are listed only with "Anonymous BLE" checked (off by default) | Passive advertisement scan through [bleak](https://github.com/hbldh/bleak) | Address, local name, RSSI, manufacturer data, service UUIDs and service data |
 
 Results from different protocols are merged into one device when they share an
 address, host name or UUID.

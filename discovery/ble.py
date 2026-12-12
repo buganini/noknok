@@ -33,12 +33,14 @@ class Ble(Discovery):
     default_enabled = False
     command = [sys.executable, "-m", "discovery.ble_worker"]
     expiry = EXPIRY
+    anonymous = False   # also list devices that advertise no name
 
     def __init__(self, store):
         super().__init__(store)
         self._lock = threading.Lock()
         self._process = None
         self._seen = {}       # address -> time of the last advertisement
+        self._names = {}      # address -> last name advertised; a name is not in every advertisement
         self._keep = set()    # addresses exempt from expiry (GATT read or being read)
         self._pending = {}    # request id -> [threading.Event, result]
         self._next_request = 0
@@ -48,7 +50,7 @@ class Ble(Discovery):
     def start(self):
         if self._process is not None:
             return
-        self._seen, self._keep = {}, set()
+        self._seen, self._keep, self._names = {}, set(), {}
         self.error = ""
         try:
             process = subprocess.Popen(self.command, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -127,7 +129,12 @@ class Ble(Discovery):
         self._abort_pending("The BLE worker stopped")
 
     def _advertisement(self, message):
-        address, name = message["adv"], message.get("name") or ""
+        address = message["adv"]
+        name = message.get("name") or self._names.get(address, "")
+        if name:
+            self._names[address] = name
+        elif not self.anonymous:
+            return
         self._seen[address] = time.monotonic()
         self.store.report(
             addresses=[address],
@@ -137,6 +144,15 @@ class Ble(Discovery):
                             extra={"ble": address}),
         )
 
+    def set_anonymous(self, on: bool):
+        """List nameless devices too, or drop the ones listed and ignore them from now on."""
+        self.anonymous = on
+        if not on:
+            for address in [a for a in list(self._seen) if a not in self._names]:
+                self._seen.pop(address, None)
+                self._keep.discard(address)
+                self.store.remove_service(self.name, address)
+
     def _expire(self, process):
         while self._process is process:
             time.sleep(min(5.0, self.expiry / 4))
@@ -144,6 +160,7 @@ class Ble(Discovery):
             for address, seen in list(self._seen.items()):
                 if now - seen > self.expiry and address not in self._keep and self._process is process:
                     self._seen.pop(address, None)
+                    self._names.pop(address, None)
                     self.store.remove_service(self.name, address)
 
     # -- GATT --------------------------------------------------------------

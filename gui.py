@@ -299,6 +299,9 @@ class NoknokApp(Application):
         self._tasks: queue.Queue = queue.Queue()
         self._running: list = []
         self._arp_wake = threading.Event()
+        self.state.ble_anonymous = False
+        if self.ble:
+            self.state("ble_anonymous").change(lambda on: self._tasks.put((self.ble.set_anonymous, on)))
         for i, d in enumerate(self.discoveries):
             setattr(self.state, f"enabled{i}", d.default_enabled)
             self.state(f"enabled{i}").change(lambda on, d=d: self._tasks.put((self._set_enabled, d, on)))
@@ -402,6 +405,8 @@ class NoknokApp(Application):
                 with HBox():
                     for i, d in enumerate(self.discoveries):
                         Checkbox(d.name, self.state(f"enabled{i}"))
+                        if d is self.ble and getattr(self.state, f"enabled{i}"):
+                            Checkbox("Anonymous BLE", self.state("ble_anonymous"))
                     Button("Rescan").click(self.rescan)
                     TextField(self.state("filter"), self.state("filter_live"),
                               placeholder="Filter by address, name or service")

@@ -88,9 +88,10 @@ class FormatTests(unittest.TestCase):
 
 
 class ModuleTests(unittest.TestCase):
-    def module(self, mode="normal", expiry=60.0):
+    def module(self, mode="normal", expiry=60.0, anonymous=True):
         store = Store()
         module = ble.Ble(store)
+        module.anonymous = anonymous
         module.command = FAKE + [mode]
         module.expiry = expiry
         module.start()
@@ -119,6 +120,18 @@ class ModuleTests(unittest.TestCase):
         self.assertTrue(wait_for(lambda: len(store.snapshot()) == 2))
         module.read_gatt(BAND)
         self.assertTrue(wait_for(lambda: [d.ip for d in store.snapshot()] == [BAND]))
+        time.sleep(0.5)
+        self.assertEqual([d.ip for d in store.snapshot()], [BAND])
+
+    def test_nameless_devices_are_ignored_unless_asked_for(self):
+        store, module = self.module(anonymous=False)
+        self.assertTrue(wait_for(lambda: store.snapshot()))
+        time.sleep(0.5)
+        self.assertEqual([d.ip for d in store.snapshot()], [BAND])
+        module.set_anonymous(True)
+        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 2))
+        module.set_anonymous(False)
+        self.assertEqual([d.ip for d in store.snapshot()], [BAND])
         time.sleep(0.5)
         self.assertEqual([d.ip for d in store.snapshot()], [BAND])
 
