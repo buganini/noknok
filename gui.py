@@ -1,7 +1,6 @@
 """PUI views: device table on the left, details of the selected device on the right."""
 from __future__ import annotations
 
-import html
 import threading
 import time
 
@@ -60,48 +59,69 @@ def _matches(dev: Device, needle: str) -> bool:
     return any(needle in h.lower() for h in hay if h)
 
 
-def _kv_table(rows) -> str:
-    out = ['<table cellspacing="0" cellpadding="2">']
-    for key, value in rows:
-        out.append(
-            f'<tr><td style="color:#888; padding-right:12px; white-space:nowrap;">{html.escape(key)}</td>'
-            f'<td>{value}</td></tr>')
-    out.append("</table>")
-    return "".join(out)
+def _clock(t: float) -> str:
+    return time.strftime("%H:%M:%S", time.localtime(t))
 
 
-def _link(url: str) -> str:
-    u = html.escape(url, quote=True)
-    return f'<a href="{u}">{u}</a>'
+def _multi(key: str, values) -> list[tuple[str, str]]:
+    """One row per value, the key shown on the first only."""
+    return [(key if i == 0 else "", value) for i, value in enumerate(values)]
 
 
-def device_html(dev: Device) -> str:
-    esc = html.escape
-    rows = [("Addresses", "<br>".join(esc(a) for a in dev.sorted_addresses))]
-    if dev.hostnames:
-        rows.append(("Host names", "<br>".join(esc(h) for h in sorted(dev.hostnames))))
-    if dev.mac:
-        rows.append(("MAC", esc(dev.mac)))
-    seen = lambda t: time.strftime("%H:%M:%S", time.localtime(t))
-    rows.append(("First seen", seen(dev.first_seen)))
-    rows.append(("Last seen", seen(dev.last_seen)))
-    out = [f"<h2>{esc(dev.name or dev.ip)}</h2>", _kv_table(rows)]
+class Fields(PUIView):
+    """Two-column key / value list; values can be selected and copied."""
 
-    services = sorted(dev.services.values(), key=lambda s: (s.source, s.type, s.name))
-    source = None
-    for svc in services:
-        if svc.source != source:
-            source = svc.source
-            out.append(f"<h3>{esc(source)}</h3>")
-        title = esc(svc.type or svc.name)
-        if svc.port:
-            title += f" :{svc.port}"
-        out.append(f"<p><b>{title}</b></p>")
-        rows = [(k, esc(v)) for k, v in svc.details]
-        if svc.url:
-            rows.append(("URL", _link(svc.url)))
-        out.append(_kv_table(rows))
-    return "".join(out)
+    def __init__(self, rows):
+        super().__init__()
+        self.rows = rows
+
+    def content(self):
+        with Grid(gap=4):
+            for r, (key, value) in enumerate(self.rows):
+                Label(key).grid(row=r, column=0)
+                Label(value, selectable=True).grid(row=r, column=1)
+
+
+class DeviceDetails(PUIView):
+    """Everything known about one device, grouped by discovery protocol."""
+
+    def __init__(self, dev: Device):
+        super().__init__()
+        self.dev = dev
+
+    def open(self, e, url):
+        OpenURL(url)
+
+    def content(self):
+        dev = self.dev
+        with VBox():
+            Label(dev.name or dev.ip, selectable=True).style(fontSize=20, fontWeight=FontWeight.Bold)
+            rows = _multi("Addresses", dev.sorted_addresses) + _multi("Host names", sorted(dev.hostnames))
+            if dev.mac:
+                rows.append(("MAC", dev.mac))
+            rows.append(("First seen", _clock(dev.first_seen)))
+            rows.append(("Last seen", _clock(dev.last_seen)))
+            Fields(rows)
+
+            source = None
+            for svc in sorted(dev.services.values(), key=lambda s: (s.source, s.type, s.name)):
+                if svc.source != source:
+                    source = svc.source
+                    Divider()
+                    Label(source).style(fontSize=16, fontWeight=FontWeight.Bold)
+                title = svc.type or svc.name
+                if svc.port:
+                    title += f" :{svc.port}"
+                Label(title, selectable=True).style(fontWeight=FontWeight.Bold)
+                rows = list(svc.details)
+                if svc.url:
+                    rows.append(("URL", svc.url))
+                Fields(rows)
+                if svc.url:
+                    with HBox():
+                        Button("Open in browser").click(self.open, svc.url)
+                        Spacer()
+            Spacer()
 
 
 class NoknokApp(Application):
@@ -176,9 +196,9 @@ class NoknokApp(Application):
                 with Splitter().layout(weight=1):
                     Table(self.adapter, selection=self.state("selected"))
                     with Scroll():
-                        with VBox():
-                            if selected:
-                                Html(device_html(selected), selectable=True)
-                            else:
+                        if selected:
+                            DeviceDetails(selected)
+                        else:
+                            with VBox():
                                 Label("Select a device to see its details.")
-                            Spacer()
+                                Spacer()

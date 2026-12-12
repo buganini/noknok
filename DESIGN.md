@@ -174,8 +174,9 @@ PUI mapping:
 - Left: `Table(adapter, selection=state("selected"))` with a custom `BaseTableAdapter` whose `rowKey(row)` is the device id, so the selection follows a device as rows are added and re-sorted (PUI 1.13)
   - Sorted numerically by IP; the filter matches IP / name / MAC / service type
 - Right: `Scroll` > `VBox`
-  - The header and each protocol block are `Html(selectable=True)` key/value tables with clickable links
-  - The ONVIF block uses real widgets (`TextField`, `MaskedField`, `Button`)
+  - Built from PUI widgets only, no hand-written HTML: bold `Label` headings, and a `Grid` of key / value `Label`s per block (values are selectable)
+  - Service URLs get an "Open in browser" `Button`
+  - The ONVIF block adds `TextField`, `MaskedField` and `Button`
 
 "Rescan": re-send the WSD / SSDP / CoAP probes and re-read the ARP table. DNS-SD listens continuously and needs no restart. The existing list is not cleared (`last_seen` tells old from new).
 
