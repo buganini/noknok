@@ -74,14 +74,14 @@ Recognised advertisement kinds (shown as the service type instead of "BLE"):
 Bluetooth is used only by a worker process (`discovery/ble_worker.py`, JSON lines over stdin / stdout). On macOS a process without Bluetooth permission is killed by the system the moment it touches CoreBluetooth; in a separate process that ends the scan with a message instead of taking the GUI down.
 
 GATT services and characteristics:
-- On demand only: a "Read GATT" button in the details pane of a BLE device. Connecting to every advertiser automatically would be slow and intrusive, and many devices refuse connections or allow only one at a time
-- Connect with `BleakClient` using the `BLEDevice` kept from the scan (required on macOS, where there is no address to connect to), with a timeout of about 10 s, enumerate, then disconnect
-- Lists every service, its characteristics and their descriptors: UUID, the standard name where the UUID is a known one (`bleak.uuids`), handle, and the characteristic properties (read / write / write-without-response / notify / indicate)
-- "Read GATT" only enumerates: nothing is read or written, so no pairing prompt is triggered
-- "Read values" connects again and also reads every characteristic with the read property (3 s timeout each); the value is shown after the characteristic as hex, plus the text when it is printable UTF-8. A protected characteristic may make the system ask to pair, which is why this is a separate button
-- "Enable notifications" (nRF Connect's wording) stays connected and subscribes to every characteristic with the notify or indicate property; each new value replaces the previous one, with a running count. "Disable notifications" unsubscribes and disconnects. While subscribed the two read buttons are disabled, since the device is already connected. Subscribing writes the characteristic's CCCD, the only write noknok ever makes
-- The result is kept in memory with the device and shown until the device goes away; it is not refreshed automatically. Errors (not connectable, timeout, disconnected) are shown in the block
-- A device usually stops advertising while connected, and may not resume at once. A device with a GATT result, or one being read, is therefore exempt from the 60 s expiry
+- On demand only: a "Connect" button in the details pane of a BLE device. Connecting to every advertiser automatically would be slow and intrusive, and many devices refuse connections or allow only one at a time
+- Connect with `BleakClient` using the `BLEDevice` kept from the scan (required on macOS, where there is no address to connect to), with a timeout of about 10 s, and stay connected until "Disconnect" (or until the device drops the connection, or BLE is switched off)
+- Lists every service, its characteristics and their descriptors: UUID, the standard name where the UUID is a known one (`bleak.uuids`), handle, and the characteristic properties
+- Connecting only enumerates. Each characteristic has its own buttons, shown while connected: "Read" when it has the read property, "Enable notifications" / "Disable notifications" (nRF Connect's wording) when it has notify or indicate. Nothing is read or subscribed to until its button is pressed; a protected characteristic may make the system ask to pair
+- Values are shown under the characteristic as hex, plus the text when it is printable UTF-8; a notified value replaces the previous one and carries a running count; a failed read shows the error in the value's place
+- Subscribing writes the characteristic's CCCD, the only write noknok ever makes
+- The listing is rows of PUI widgets rather than a `Tree`, because tree nodes cannot hold buttons
+- A device usually stops advertising while connected, and may not resume at once. A device that has been connected is therefore exempt from the 60 s expiry
 
 **Auxiliary: ARP table**
 - Parse the system's `arp -an` to fill in MAC addresses (reads the cache only; sends no ARP)
@@ -214,7 +214,7 @@ PUI mapping:
   - Built from PUI widgets only, no hand-written HTML: bold `Label` headings, and a `Grid` of key / value `Label`s per block (values are selectable)
   - Service URLs get an "Open in browser" `Button`
   - The ONVIF block adds `TextField`, `MaskedField` and `Button`
-  - The BLE block shows the advertisement fields and a "Read GATT" `Button`; the result is a `Tree` of service → characteristic → descriptor, each characteristic with its properties
+  - The BLE block shows the advertisement fields and a "Connect" `Button`; once connected, services, characteristics (each with its own Read / notification buttons) and descriptors are listed as rows
 
 The Protocols column is `sources (application protocols)`, e.g. `DNS-SD, WS-Discovery (IPP, ONVIF)`. Application protocols come from `discovery/apps.py`, which maps announced types (DNS-SD service types, WSD types, UPnP device / service types) to names; ONVIF, iBeacon and Mesh are set by their modules. Types without a mapping add nothing.
 

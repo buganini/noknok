@@ -14,16 +14,20 @@ mode = sys.argv[1] if len(sys.argv) > 1 else "normal"
 if mode == "abort":
     os.kill(os.getpid(), signal.SIGABRT)
 
-TREE = [
-    ["Generic Access Profile (1800)  handle 1", [
-        ["Device Name (2a00)  [read]  handle 2", []],
-    ]],
-    ["Battery Service (180f)  handle 10", [
-        ["Battery Level (2a19)  [read, notify]  handle 11", [
-            ["Client Characteristic Configuration (2902)  handle 13", []],
-        ]],
-    ]],
+SERVICES = [
+    {"label": "Generic Access Profile (1800)", "handle": 1, "characteristics": [
+        {"label": "Device Name (2a00)", "handle": 2, "properties": ["read"], "descriptors": []}]},
+    {"label": "Battery Service (180f)", "handle": 10, "characteristics": [
+        {"label": "Battery Level (2a19)", "handle": 11, "properties": ["read", "notify"],
+         "descriptors": ["Client Characteristic Configuration (2902)  handle 13"]},
+        {"label": "6e400002-b5a3-f393-e0a9-e50e24dcca9e", "handle": 20, "properties": ["write"], "descriptors": []}]},
 ]
+BAND = "AA:BB:CC:00:00:01"
+values, notifying, count = {}, set(), [0]
+
+
+def publish():
+    emit({"update": BAND, "values": {str(h): v for h, v in values.items()}, "notifying": sorted(notifying)})
 
 
 def emit(message):
@@ -43,42 +47,37 @@ def advertise():
         time.sleep(0.3)
 
 
-subscribed = threading.Event()
-
-
 def notify():
-    count = 0
     while True:
-        subscribed.wait()
-        count += 1
-        tree = json.loads(json.dumps(TREE))
-        tree[1][1][0][0] += f"  = {90 - count:02x}  (#{count})"
-        emit({"notify": "AA:BB:CC:00:00:01", "tree": tree})
         time.sleep(0.2)
+        if 11 in notifying:
+            count[0] += 1
+            values[11] = f"{90 - count[0]:02x}  (#{count[0]})"
+            publish()
 
 
 threading.Thread(target=advertise, daemon=True).start()
 threading.Thread(target=notify, daemon=True).start()
+connected = False
 for line in sys.stdin:
     command = json.loads(line)
-    if command["cmd"] == "notify":
-        if command["address"].endswith("01"):
-            tree = json.loads(json.dumps(TREE))
-            tree[1][1][0][0] += "  = (waiting)"
-            emit({"gatt": command["id"], "tree": tree})
-            subscribed.set()
-        else:
-            emit({"gatt": command["id"], "error": "The device has no characteristic that notifies or indicates"})
-    if command["cmd"] == "unnotify":
-        subscribed.clear()
-        time.sleep(0.3)
-        emit({"notify": command["address"], "ended": ""})
-    if command["cmd"] == "gatt":
-        if command["address"].endswith("01"):
-            tree = json.loads(json.dumps(TREE))
-            if command.get("values"):
-                tree[0][1][0][0] += '  = 42 61 6e 64  "Band"'
-                tree[1][1][0][0] += "  = 5a"
-            emit({"gatt": command["id"], "tree": tree})
+    name, address = command["cmd"], command.get("address")
+    if name == "connect":
+        if address == BAND:
+            connected = True
+            values.clear()
+            emit({"gatt": command["id"], "services": SERVICES})
         else:
             emit({"gatt": command["id"], "error": "Device refused the connection"})
+    elif not connected or address != BAND:
+        continue
+    elif name == "read":
+        values[command["handle"]] = {2: '42 61 6e 64  "Band"', 11: "5a"}.get(command["handle"], "(not permitted)")
+        publish()
+    elif name == "notify":
+        (notifying.add if command["on"] else notifying.discard)(command["handle"])
+        publish()
+    elif name == "disconnect":
+        connected = False
+        notifying.clear()
+        emit({"update": BAND, "ended": ""})

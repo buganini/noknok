@@ -157,101 +157,90 @@ def onvif_panel(session: OnvifSession, endpoint: str, device_url: str):
 
 
 class GattSession:
-    """GATT listing of one BLE device."""
+    """GATT connection to one BLE device, as shown in the details pane."""
 
     def __init__(self):
         self.state = State()
         self.state.busy = False
         self.state.error = ""
         self.state.rev = 0
-        self.state.subscribed = False
-        self.tree: list | None = None   # [[label, children], …]; None until read
+        self.state.connected = False
+        self.services: list | None = None   # see discovery.ble_worker.describe; None until connected once
+        self.values: dict[int, str] = {}    # characteristic handle -> last value read or notified
+        self.notifying: set[int] = set()
 
-    def subscribe(self, ble, address: str):
-        """Stay connected and show notifications as they arrive."""
+    def connect(self, ble, address: str):
         state = self.state
-        if state.busy:
+        if state.busy or state.connected:
             return
         state.busy, state.error = True, ""
 
         def work():
             try:
-                self.tree = ble.start_notify(address)
-                state.subscribed = True
+                self.services = ble.connect(address)
+                self.values, self.notifying = {}, set()
+                state.connected = True
             except discovery.ble.GattError as error:
                 state.error = str(error)
             except Exception:
-                log.exception("GATT subscription failed")
-                state.error = "Unexpected error while subscribing"
+                log.exception("GATT connection failed")
+                state.error = "Unexpected error while connecting"
             finally:
                 state.busy = False
                 state.rev += 1
 
         threading.Thread(target=work, daemon=True).start()
 
-    def update(self, tree, ended):
-        """From the BLE module: a new value arrived, or the subscription ended."""
-        if tree is not None:
-            self.tree = tree
+    def update(self, update, ended):
+        """From the BLE module: values changed, or the connection ended."""
+        if update is not None:
+            self.values, self.notifying = update["values"], update["notifying"]
         if ended is not None:
-            self.state.subscribed = False
+            self.notifying = set()
+            self.state.connected = False
             self.state.error = ended
         self.state.rev += 1
 
-    def fetch(self, ble, address: str, values: bool = False):
-        state = self.state
-        if state.busy:
-            return
-        state.busy, state.error = True, ""
-
-        def work():
-            try:
-                self.tree = ble.read_gatt(address, values)
-            except discovery.ble.GattError as error:
-                state.error = str(error)
-            except Exception:
-                log.exception("GATT read failed")
-                state.error = "Unexpected error while reading GATT"
-            finally:
-                state.busy = False
-                state.rev += 1
-
-        threading.Thread(target=work, daemon=True).start()
-
-
-def _tree_nodes(nodes):
-    for label, children in nodes:
-        with TreeNode(label):
-            _tree_nodes(children)
-
-
-def _tree_rows(nodes) -> int:
-    return sum(1 + _tree_rows(children) for _, children in nodes)
-
 
 def gatt_panel(session: GattSession, ble, address: str):
-    """Services, characteristics and descriptors, read when asked for."""
+    """Services, characteristics and descriptors; each characteristic is read or subscribed to on its own."""
     state = session.state
-    state.rev  # redraw when a read finishes
+    state.rev  # redraw when something arrives
+    connected = state.connected
     with HBox():
-        idle = not (state.busy or state.subscribed)
-        Button("Read GATT", disabled=not idle).click(lambda e: session.fetch(ble, address))
-        Button("Read values", disabled=not idle).click(lambda e: session.fetch(ble, address, True))
-        if state.subscribed:
-            Button("Disable notifications").click(lambda e: ble.stop_notify(address))
+        if connected:
+            Button("Disconnect").click(lambda e: ble.disconnect(address))
         else:
-            Button("Enable notifications", disabled=state.busy).click(lambda e: session.subscribe(ble, address))
+            Button("Connect", disabled=state.busy).click(lambda e: session.connect(ble, address))
         if state.busy:
             Label("Connecting to the device…")
         elif state.error:
             Label(state.error, selectable=True)
+        elif connected:
+            Label("Connected")
         Spacer()
-    if session.tree is not None and not state.busy:
-        if session.tree:
-            with Tree().expandAll().layout(height=min(600, 24 * _tree_rows(session.tree) + 8)).id(address):
-                _tree_nodes(session.tree)
-        else:
-            Label("The device has no GATT services.")
+    if session.services is None:
+        return
+    if not session.services:
+        Label("The device has no GATT services.")
+    for service in session.services:
+        Label(f"{service['label']}  handle {service['handle']}", selectable=True).style(fontWeight=FontWeight.Bold)
+        for ch in service["characteristics"]:
+            handle, properties = ch["handle"], ch["properties"]
+            with HBox():
+                Label(f"    {ch['label']}  [{', '.join(properties)}]  handle {handle}", selectable=True)
+                if connected and "read" in properties:
+                    Button("Read").id(f"{address}/{handle}/read").click(lambda e, h=handle: ble.read(address, h))
+                if connected and {"notify", "indicate"} & set(properties):
+                    on = handle in session.notifying
+                    (Button("Disable notifications" if on else "Enable notifications")
+                     .id(f"{address}/{handle}/notify")
+                     .click(lambda e, h=handle, on=on: ble.set_notify(address, h, not on)))
+                Spacer()
+            if handle in session.values:
+                Label(f"        = {session.values[handle]}", selectable=True)
+            for descriptor in ch["descriptors"]:
+                Label(f"        {descriptor}", selectable=True)
 
 
 class DeviceDetails(PUIView):

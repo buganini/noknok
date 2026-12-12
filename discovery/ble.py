@@ -1,4 +1,4 @@
-"""Bluetooth Low Energy: advertisement scan, and GATT listing on demand.
+"""Bluetooth Low Energy: advertisement scan, and GATT access on demand.
 
 Bluetooth itself is used by a worker process (ble_worker.py); this module
 starts it and turns what it prints into store entries.
@@ -21,7 +21,6 @@ log = logging.getLogger(__name__)
 
 EXPIRY = 60.0        # seconds without an advertisement before a device is dropped
 GATT_TIMEOUT = 25.0
-VALUES_TIMEOUT = 60.0   # extra time allowed for reading the values
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -45,9 +44,10 @@ class Ble(Discovery):
         self._kinds = {}      # address -> "iBeacon" | "Mesh"; these are listed even without a name
         self._keep = set()    # addresses exempt from expiry (GATT read or being read)
         self._pending = {}    # request id -> [threading.Event, result]
-        self._subscribed = set()   # addresses with notifications enabled
-        # Called as on_update(address, tree or None, ended or None) from a worker thread:
-        # a new tree while notifications arrive; ended is "" or the reason once they stop.
+        self._connected = set()   # addresses with an open GATT connection
+        # Called as on_update(address, update or None, ended or None) from a worker thread.
+        # update: {"values": {handle: text}, "notifying": {handle, …}}, the whole current state.
+        # ended: "" or the reason, once the connection is over.
         self.on_update = None
         self._next_request = 0
 
@@ -114,8 +114,8 @@ class Ble(Discovery):
                 continue
             if "adv" in message:
                 self._advertisement(message)
-            elif "notify" in message:
-                self._update(message["notify"], message.get("tree"), message.get("ended"))
+            elif "update" in message:
+                self._update(message["update"], message)
             elif "gatt" in message:
                 pending = self._pending.pop(message["gatt"], None)
                 if pending:
@@ -177,60 +177,59 @@ class Ble(Discovery):
 
     # -- GATT --------------------------------------------------------------
 
-    def read_gatt(self, address: str, values: bool = False) -> list:
-        """Connect, list services / characteristics / descriptors, disconnect.
+    def connect(self, address: str) -> list:
+        """Connect and stay connected; returns the services (see ble_worker.describe).
 
-        With values, every readable characteristic is read too and its value
-        is appended to its label.
-
-        Returns [[label, children], …]. Blocking; call it from a worker
-        thread. Raises GattError.
+        Blocking; call it from a worker thread. Raises GattError. Values read
+        or notified later, and the end of the connection, arrive through
+        on_update.
         """
-        return self._request("gatt", address, GATT_TIMEOUT + (VALUES_TIMEOUT if values else 0), values=values)
-
-    def _request(self, command: str, address: str, timeout: float, **arguments) -> list:
         with self._lock:
             self._next_request += 1
             request = self._next_request
         pending = self._pending[request] = [threading.Event(), None]
         self._keep.add(address)
-        if not self._send({"cmd": command, "id": request, "address": address, **arguments}):
+        if not self._send({"cmd": "connect", "id": request, "address": address}):
             self._pending.pop(request, None)
             raise GattError("BLE scanning is switched off")
-        if not pending[0].wait(timeout):
+        if not pending[0].wait(GATT_TIMEOUT):
             self._pending.pop(request, None)
+            self._send({"cmd": "disconnect", "address": address})
             raise GattError("Timed out connecting to the device")
         result = pending[1]
         if "error" in result:
             raise GattError(str(result["error"]))
-        return result.get("tree", [])
+        self._connected.add(address)
+        return result.get("services", [])
 
-    def start_notify(self, address: str) -> list:
-        """Stay connected and subscribe to every characteristic that notifies or indicates.
+    def read(self, address: str, handle: int):
+        """Read one characteristic; the value arrives through on_update."""
+        self._send({"cmd": "read", "address": address, "handle": handle})
 
-        Returns the tree; later values arrive through on_update. Blocking,
-        raises GattError.
-        """
-        tree = self._request("notify", address, GATT_TIMEOUT)
-        self._subscribed.add(address)
-        return tree
+    def set_notify(self, address: str, handle: int, on: bool):
+        """Subscribe to, or unsubscribe from, one characteristic's notifications / indications."""
+        self._send({"cmd": "notify", "address": address, "handle": handle, "on": on})
 
-    def stop_notify(self, address: str):
-        """Unsubscribe and disconnect; on_update reports when it is done."""
-        self._send({"cmd": "unnotify", "address": address})
+    def disconnect(self, address: str):
+        self._send({"cmd": "disconnect", "address": address})
 
-    def _update(self, address, tree, ended):
+    def _update(self, address, message):
+        ended = message.get("ended")
         if ended is not None:
-            self._subscribed.discard(address)
+            self._connected.discard(address)
+        update = None
+        if "values" in message:
+            update = {"values": {int(h): v for h, v in message["values"].items()},
+                      "notifying": set(message.get("notifying", []))}
         if self.on_update:
             try:
-                self.on_update(address, tree, ended)
+                self.on_update(address, update, ended)
             except Exception:
                 log.exception("BLE update handler failed")
 
     def _abort_pending(self, reason: str):
-        for address in list(self._subscribed):
-            self._update(address, None, reason)
+        for address in list(self._connected):
+            self._update(address, {"ended": reason})
         for request in list(self._pending):
             pending = self._pending.pop(request, None)
             if pending:

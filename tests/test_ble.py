@@ -83,17 +83,16 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(ble_worker.format_value(b"\x01\x02"), "01 02")
         self.assertEqual(ble_worker.format_value(b""), "(empty)")
 
-    def test_gatt_tree(self):
+    def test_describe(self):
         descriptor = types.SimpleNamespace(uuid="00002902-0000-1000-8000-00805f9b34fb", handle=13)
         characteristic = types.SimpleNamespace(uuid="00002a19-0000-1000-8000-00805f9b34fb", handle=11,
                                                properties=["read", "notify"], descriptors=[descriptor])
         service = types.SimpleNamespace(uuid="0000180f-0000-1000-8000-00805f9b34fb", handle=10,
                                         characteristics=[characteristic])
-        self.assertEqual(ble_worker.gatt_tree([service], names), [
-            ["Battery Service (180f)  handle 10", [
-                ["Battery Level (2a19)  [read, notify]  handle 11", [["2902  handle 13", []]]]]]])
-        self.assertEqual(ble_worker.gatt_tree([service], names, {11: "5a"})[0][1][0][0],
-                         "Battery Level (2a19)  [read, notify]  handle 11  = 5a")
+        self.assertEqual(ble_worker.describe([service], names), [
+            {"label": "Battery Service (180f)", "handle": 10, "characteristics": [
+                {"label": "Battery Level (2a19)", "handle": 11, "properties": ["read", "notify"],
+                 "descriptors": ["2902  handle 13"]}]}])
 
 
 class ModuleTests(unittest.TestCase):
@@ -107,7 +106,14 @@ class ModuleTests(unittest.TestCase):
         self.addCleanup(module.stop)
         return store, module
 
-    def test_scan_and_gatt(self):
+    def connected(self):
+        store, module = self.module()
+        updates = []
+        module.on_update = lambda address, update, ended: updates.append((address, update, ended))
+        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
+        return store, module, updates
+
+    def test_scan(self):
         store, module = self.module()
         self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
         band = next(d for d in store.snapshot() if d.ip == BAND)
@@ -117,48 +123,51 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual([s.type for s in other.services.values()], ["iBeacon"])
         self.assertEqual((band.protocols, other.protocols), ("BLE", "BLE (iBeacon)"))
         self.assertIn(("Service", "Battery Service (180f)"), service.details)
-        tree = module.read_gatt(BAND)
-        self.assertEqual(tree[1][0], "Battery Service (180f)  handle 10")
-        self.assertEqual(tree[1][1][0][1][0][0], "Client Characteristic Configuration (2902)  handle 13")
-        self.assertEqual(module.read_gatt(BAND, values=True)[0][1][0][0],
-                         'Device Name (2a00)  [read]  handle 2  = 42 61 6e 64  "Band"')
-        with self.assertRaises(ble.GattError) as raised:
-            module.read_gatt(OTHER)
-        self.assertEqual(str(raised.exception), "Device refused the connection")
         self.assertEqual(module.error, "")
 
-    def test_notifications(self):
-        store, module = self.module()
-        updates = []
-        module.on_update = lambda address, tree, ended: updates.append((address, tree, ended))
-        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
-        with self.assertRaises(ble.GattError):
-            module.start_notify(OTHER)
-        tree = module.start_notify(BAND)
-        self.assertTrue(tree[1][1][0][0].endswith("= (waiting)"))
-        self.assertTrue(wait_for(lambda: len(updates) >= 2))
-        self.assertEqual(updates[0][0], BAND)
-        self.assertIn("(#1)", updates[0][1][1][1][0][0])
-        self.assertIsNone(updates[0][2])
-        module.stop_notify(BAND)
-        self.assertTrue(wait_for(lambda: updates and updates[-1][2] == ""))
+    def test_connect_and_read_one_characteristic(self):
+        store, module, updates = self.connected()
+        with self.assertRaises(ble.GattError) as raised:
+            module.connect(OTHER)
+        self.assertEqual(str(raised.exception), "Device refused the connection")
+        services = module.connect(BAND)
+        self.assertEqual([s["label"] for s in services], ["Generic Access Profile (1800)", "Battery Service (180f)"])
+        self.assertEqual(services[1]["characteristics"][0]["properties"], ["read", "notify"])
+        self.assertEqual(updates, [])   # nothing is read until asked
+        module.read(BAND, 2)
+        self.assertTrue(wait_for(lambda: updates))
+        self.assertEqual(updates[-1], (BAND, {"values": {2: '42 61 6e 64  "Band"'}, "notifying": set()}, None))
+        module.read(BAND, 11)
+        self.assertTrue(wait_for(lambda: len(updates) == 2))
+        self.assertEqual(updates[-1][1]["values"], {2: '42 61 6e 64  "Band"', 11: "5a"})
+        module.disconnect(BAND)
+        self.assertTrue(wait_for(lambda: updates[-1] == (BAND, None, "")))
+        module.read(BAND, 2)
+        time.sleep(0.4)
+        self.assertEqual(updates[-1], (BAND, None, ""))
+
+    def test_notifications_for_one_characteristic(self):
+        store, module, updates = self.connected()
+        module.connect(BAND)
+        module.set_notify(BAND, 11, True)
+        self.assertTrue(wait_for(lambda: any(u[1] and "(#2)" in u[1]["values"].get(11, "") for u in updates)))
+        self.assertEqual(updates[-1][1]["notifying"], {11})
+        module.set_notify(BAND, 11, False)
+        self.assertTrue(wait_for(lambda: updates[-1][1]["notifying"] == set()))
         count = len(updates)
-        time.sleep(0.5)
+        time.sleep(0.6)
         self.assertEqual(len(updates), count)
 
-    def test_stopping_the_module_ends_subscriptions(self):
-        store, module = self.module()
-        updates = []
-        module.on_update = lambda address, tree, ended: updates.append(ended)
-        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
-        module.start_notify(BAND)
+    def test_stopping_the_module_ends_connections(self):
+        store, module, updates = self.connected()
+        module.connect(BAND)
         module.stop()
-        self.assertEqual(updates[-1], "BLE scanning was switched off")
+        self.assertEqual(updates[-1], (BAND, None, "BLE scanning was switched off"))
 
-    def test_expiry_spares_devices_with_a_gatt_read(self):
+    def test_expiry_spares_devices_that_were_connected(self):
         store, module = self.module("once", expiry=0.6)
         self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
-        module.read_gatt(BAND)
+        module.connect(BAND)
         self.assertTrue(wait_for(lambda: [d.ip for d in store.snapshot()] == [BAND]))
         time.sleep(0.5)
         self.assertEqual([d.ip for d in store.snapshot()], [BAND])
@@ -184,7 +193,7 @@ class ModuleTests(unittest.TestCase):
         time.sleep(0.5)
         self.assertEqual(store.snapshot(), [])
         with self.assertRaises(ble.GattError):
-            module.read_gatt(BAND)
+            module.connect(BAND)
         module.start()
         self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
 
@@ -195,7 +204,7 @@ class ModuleTests(unittest.TestCase):
         self.assertIn("allow Bluetooth", module.error)
         self.assertEqual(store.snapshot(), [])
         with self.assertRaises(ble.GattError):
-            module.read_gatt(BAND)
+            module.connect(BAND)
 
 
 if __name__ == "__main__":
