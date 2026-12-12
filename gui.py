@@ -6,7 +6,6 @@ import threading
 import time
 
 from PUI.PySide6 import *
-from PySide6 import QtWidgets
 
 import discovery
 from store import Device, Store
@@ -16,13 +15,21 @@ REDRAW_INTERVAL = 0.3
 
 
 class DeviceAdapter(BaseTableAdapter):
-    """Feeds the visible device list to the table and reports selection."""
+    """Feeds the visible device list to the table; rows are keyed by device id."""
 
     rowHeader = None
 
-    def __init__(self, on_select):
+    def __init__(self):
         self.devices: list[Device] = []
-        self.on_select = on_select
+        # A selected device that was merged into another keeps its old id as
+        # the row key, so the selection binding still finds it.
+        self.alias: tuple[int, int] | None = None
+
+    def rowKey(self, row):
+        dev_id = self.devices[row].id
+        if self.alias and self.alias[1] == dev_id:
+            return self.alias[0]
+        return dev_id
 
     def data(self, row, col):
         dev = self.devices[row]
@@ -43,45 +50,6 @@ class DeviceAdapter(BaseTableAdapter):
     def columnCount(self):
         return len(COLUMNS)
 
-    def clicked(self, row, col):
-        if 0 <= row < len(self.devices):
-            self.on_select(self.devices[row].id)
-
-
-class DeviceTable(Table):
-    """Table with whole-row selection that survives model refreshes."""
-
-    def __init__(self, model, selected_row=None):
-        super().__init__(model)
-        self.selected_row = selected_row
-
-    def update(self, prev):
-        creating = not (prev and prev.ui)
-        super().update(prev)
-        ui = self.ui
-        if creating:
-            ui._restoring = False
-            ui.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
-            ui.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
-            ui.horizontalHeader().setStretchLastSection(True)
-            ui.verticalHeader().setDefaultSectionSize(22)
-            # Follow keyboard navigation as well as clicks.
-            ui.selectionModel().currentRowChanged.connect(
-                lambda cur, _prev, ui=ui: self._row_changed(ui, cur.row()))
-        # The adapter refresh reset the model, which dropped the selection.
-        ui._restoring = True
-        try:
-            if self.selected_row is None:
-                ui.clearSelection()
-            else:
-                ui.selectRow(self.selected_row)
-        finally:
-            ui._restoring = False
-
-    def _row_changed(self, ui, row):
-        if not ui._restoring and row >= 0:
-            self.get_node().model.clicked(row, 0)
-
 
 def _matches(dev: Device, needle: str) -> bool:
     if not needle:
@@ -96,7 +64,7 @@ def _kv_table(rows) -> str:
     out = ['<table cellspacing="0" cellpadding="2">']
     for key, value in rows:
         out.append(
-            f'<tr><td style="color:#888; padding-right:12px;">{html.escape(key)}</td>'
+            f'<tr><td style="color:#888; padding-right:12px; white-space:nowrap;">{html.escape(key)}</td>'
             f'<td>{value}</td></tr>')
     out.append("</table>")
     return "".join(out)
@@ -148,7 +116,7 @@ class NoknokApp(Application):
         self._dirty = threading.Event()
         self._quit_event = threading.Event()
         self.store = Store(on_change=self._dirty.set)
-        self.adapter = DeviceAdapter(self.select)
+        self.adapter = DeviceAdapter()
         self.discoveries = [cls(self.store) for cls in discovery.ALL]
 
     # -- lifecycle ---------------------------------------------------------
@@ -177,10 +145,6 @@ class NoknokApp(Application):
 
     # -- actions -----------------------------------------------------------
 
-    def select(self, dev_id):
-        if self.state.selected != dev_id:
-            self.state.selected = dev_id
-
     def rescan(self, e):
         for d in self.discoveries:
             d.rescan()
@@ -195,7 +159,7 @@ class NoknokApp(Application):
         self.adapter.devices = visible
 
         selected_id = self.store.resolve(self.state.selected)
-        selected_row = next((i for i, d in enumerate(visible) if d.id == selected_id), None)
+        self.adapter.alias = (self.state.selected, selected_id) if selected_id else None
         selected = next((d for d in devices if d.id == selected_id), None)
 
         count = f"{len(devices)} devices"
@@ -210,7 +174,7 @@ class NoknokApp(Application):
                               placeholder="Filter by address, name or service")
                     Label(count)
                 with Splitter().layout(weight=1):
-                    DeviceTable(self.adapter, selected_row)
+                    Table(self.adapter, selection=self.state("selected"))
                     with Scroll():
                         with VBox():
                             if selected:
