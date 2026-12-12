@@ -44,7 +44,7 @@ class FormatTests(unittest.TestCase):
                                     service_data={"0000fe95-0000-1000-8000-00805f9b34fb": b"\xab"})
         self.assertEqual(ble_worker.advertisement_details("ADDR", adv, names), [
             ("Address", "ADDR"), ("Local name", "Band"), ("RSSI", "-70 dBm"),
-            ("Manufacturer", "Apple (0x004c): 1005"), ("Manufacturer", "0x1234: 01"),
+            ("Manufacturer", "Apple (0x004c): 1005"), ("Manufacturer", "0x1234: 01"), ("Apple", "Nearby Info"),
             ("Service", "Battery Service (180f)"), ("Service data", "fe95: ab")])
 
     def adv(self, **kwargs):
@@ -62,6 +62,20 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(ble_worker.ibeacon(self.adv(manufacturer_data={0x004C: b"\x10\x05\x01"})), [])
         self.assertEqual(ble_worker.ibeacon(self.adv(manufacturer_data={0x004C: frame[:10]})), [])
         self.assertEqual(ble_worker.ibeacon(self.adv(manufacturer_data={0x0059: frame})), [])
+
+    def test_find_my_and_other_apple_messages(self):
+        # The frame an AirTag sends while its owner is around.
+        near = self.adv(manufacturer_data={0x004C: bytes.fromhex("12021401")})
+        self.assertEqual(ble_worker.kind_of(near), "Find My")
+        self.assertEqual(ble_worker.find_my(near), [("Find My", "Near its owner")])
+        away = self.adv(manufacturer_data={0x004C: bytes.fromhex("1219") + bytes(25)})
+        self.assertEqual(ble_worker.find_my(away), [("Find My", "Separated from its owner")])
+        phone = self.adv(manufacturer_data={0x004C: bytes.fromhex("0c0e00112233445566778899aabbccdd" "1005011c112233" "ee00")})
+        self.assertEqual(ble_worker.kind_of(phone), "")
+        self.assertEqual(ble_worker.apple(phone), [("Apple", "Handoff, Nearby Info, 0xee")])
+        self.assertEqual(ble_worker.apple(self.adv(manufacturer_data={0x0059: b"\x12\x02"})), [])
+        self.assertEqual(ble_worker.advertisement_details("A", near, names),
+                         [("Address", "A"), ("Find My", "Near its owner"), ("Manufacturer", "Apple (0x004c): 12021401")])
 
     def test_mesh(self):
         provisioning = "00001827-0000-1000-8000-00805f9b34fb"

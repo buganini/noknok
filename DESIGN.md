@@ -64,10 +64,12 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 - RSSI changes on every advertisement; updates go through the same redraw throttle as everything else
 - Runs continuously while enabled, like DNS-SD; "Rescan" restarts the scanner
 
-While BLE is on, an "Anonymous BLE" checkbox (off by default) appears after it. Unless it is checked, devices that have never advertised a name are ignored: they are most of what a scan sees and are rarely what one is looking for. iBeacons and Mesh nodes are listed regardless, named or not.
+While BLE is on, an "Anonymous BLE" checkbox (off by default) appears after it. Unless it is checked, devices that have never advertised a name are ignored: they are most of what a scan sees and are rarely what one is looking for. iBeacons, Find My items and Mesh nodes are listed regardless, named or not.
 
 Recognised advertisement kinds (shown as the service type instead of "BLE"):
 - iBeacon: Apple manufacturer data starting `02 15`; proximity UUID, major, minor, measured power
+- Find My: an Apple manufacturer message of type 0x12, sent by AirTags and other Find My accessories. A short payload means the owner's device is around, the long one (with a rotating public key) that the item is separated from it. The frame does not say what kind of item it is, so it is not called an AirTag
+- Other Apple messages (Handoff, Nearby Info, AirDrop, Proximity Pairing, …) are named in an "Apple" row but do not change the kind
 - Bluetooth Mesh: service 0x1827 (unprovisioned device; device UUID and OOB info from the service data) or 0x1828 (provisioned node with a proxy; network ID or node identity). Mesh's own advertising bearer (AD types 0x29–0x2B) is not exposed by scan APIs, so relay-only nodes are not recognised
 
 Bluetooth is used only by a worker process (`discovery/ble_worker.py`, JSON lines over stdin / stdout). On macOS a process without Bluetooth permission is killed by the system the moment it touches CoreBluetooth; in a separate process that ends the scan with a message instead of taking the GUI down.

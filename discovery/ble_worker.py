@@ -11,7 +11,7 @@ Protocol, one JSON object per line.
            {"cmd": "notify", "address": a, "handle": h, "on": bool}
            {"cmd": "disconnect", "address": a}
            EOF ends the worker
-  stdout:  {"adv": address, "name": s, "kind": "" | "iBeacon" | "Mesh", "details": [[k, v], …]}
+  stdout:  {"adv": address, "name": s, "kind": "" | "iBeacon" | "Mesh" | "Find My", "details": [[k, v], …]}
            {"gatt": n, "services": […]} | {"gatt": n, "error": s}     answer to connect, see describe()
            {"update": address, "values": {handle: text}, "notifying": [handle, …]}
            {"update": address, "ended": s}      disconnected; s says why, "" when asked for
@@ -76,6 +76,43 @@ def ibeacon(adv) -> list[tuple[str, str]]:
             ("iBeacon power", f"{power} dBm at 1 m")]
 
 
+# Apple manufacturer data is a sequence of (type, length, payload) messages.
+APPLE_MESSAGES = {
+    0x02: "iBeacon", 0x03: "AirPrint", 0x05: "AirDrop", 0x06: "HomeKit", 0x07: "Proximity Pairing",
+    0x08: "Hey Siri", 0x09: "AirPlay target", 0x0A: "AirPlay source", 0x0B: "Magic Switch", 0x0C: "Handoff",
+    0x0D: "Tethering target", 0x0E: "Tethering source", 0x0F: "Nearby Action", 0x10: "Nearby Info",
+    0x12: "Find My",
+}
+
+
+def apple_messages(adv) -> list[tuple[int, bytes]]:
+    data = bytes(adv.manufacturer_data.get(0x004C, b""))
+    out, pos = [], 0
+    while pos + 2 <= len(data):
+        kind, length = data[pos], data[pos + 1]
+        out.append((kind, data[pos + 2:pos + 2 + length]))
+        pos += 2 + length
+    return out
+
+
+def find_my(adv) -> list[tuple[str, str]]:
+    """The Find My network frame of an AirTag or another Find My accessory, or [].
+
+    A short frame is sent while the owner's device is around; the long one,
+    carrying a rotating public key, once the item has been away from it.
+    """
+    for kind, payload in apple_messages(adv):
+        if kind == 0x12:
+            return [("Find My", "Separated from its owner" if len(payload) >= 25 else "Near its owner")]
+    return []
+
+
+def apple(adv) -> list[tuple[str, str]]:
+    """Which other Apple messages the advertisement carries."""
+    names = [APPLE_MESSAGES.get(kind, f"0x{kind:02x}") for kind, _ in apple_messages(adv) if kind not in (0x02, 0x12)]
+    return [("Apple", ", ".join(names))] if names else []
+
+
 def mesh(adv) -> list[tuple[str, str]]:
     """What a Bluetooth Mesh node says about itself over the GATT bearer, or [].
 
@@ -104,7 +141,7 @@ def mesh(adv) -> list[tuple[str, str]]:
 
 
 def kind_of(adv) -> str:
-    return "iBeacon" if ibeacon(adv) else "Mesh" if mesh(adv) else ""
+    return "iBeacon" if ibeacon(adv) else "Find My" if find_my(adv) else "Mesh" if mesh(adv) else ""
 
 
 def advertisement_details(address: str, adv, names=None) -> list[tuple[str, str]]:
@@ -115,11 +152,12 @@ def advertisement_details(address: str, adv, names=None) -> list[tuple[str, str]
         details.append(("RSSI", f"{adv.rssi} dBm"))
     if adv.tx_power is not None:
         details.append(("Tx power", f"{adv.tx_power} dBm"))
-    details += ibeacon(adv) + mesh(adv)
+    details += ibeacon(adv) + find_my(adv) + mesh(adv)
     for company, data in adv.manufacturer_data.items():
         name = COMPANIES.get(company)
         label = f"{name} (0x{company:04x})" if name else f"0x{company:04x}"
         details.append(("Manufacturer", f"{label}: {bytes(data).hex()}"))
+    details += apple(adv)
     for uuid in adv.service_uuids:
         details.append(("Service", uuid_label(uuid, names)))
     for uuid, data in adv.service_data.items():

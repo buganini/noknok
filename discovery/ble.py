@@ -42,7 +42,7 @@ class Ble(Discovery):
         self._process = None
         self._seen = {}       # address -> time of the last advertisement
         self._names = {}      # address -> last name advertised; a name is not in every advertisement
-        self._kinds = {}      # address -> "iBeacon" | "Mesh"; these are listed even without a name
+        self._kinds = {}      # address -> "iBeacon" | "Mesh" | "Find My"; these are listed even without a name
         self._keep = set()    # addresses exempt from expiry (GATT read or being read)
         self._pending = {}    # request id -> [threading.Event, result]
         self._connected = set()   # addresses with an open GATT connection
