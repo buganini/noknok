@@ -89,7 +89,11 @@ python main.py
   the application noknok is started from (the terminal, for example) needs
   Bluetooth permission
 
-See [DESIGN.md](DESIGN.md) for the design and the roadmap.
+- No further discovery protocols are planned: they could not be tested
+  against real devices
+- Nothing is saved or exported; every launch starts empty
+
+See [DESIGN.md](DESIGN.md) for the design.
 
 ## Tests
 

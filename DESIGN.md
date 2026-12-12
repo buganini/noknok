@@ -28,7 +28,7 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 
 ## 3. Discovery protocols
 
-### 3.1 Implemented in v1
+### 3.1 Implemented
 
 **DNS-SD over mDNS** (RFC 6762 / 6763, 224.0.0.251:5353, ff02::fb)
 - Browse `_services._dns-sd._udp.local.` to enumerate every service type on the link, then browse each type
@@ -90,26 +90,11 @@ Notes on the current implementation of the three probing protocols (WS-Discovery
 - URLs taken from a response (WSD XAddrs, SSDP `LOCATION`, presentation URLs) are fetched or offered only when their host is the address the response came from, with no redirects, a timeout and a size cap. A device cannot make noknok send requests to another host
 - XML with a DTD is refused
 
-### 3.2 Other standard / common discovery protocols (candidates, not in v1)
+### 3.2 Out of scope
 
-| Protocol | Transport | Purpose | Assessment |
-|---|---|---|---|
-| NetBIOS Name Service (NBNS) | UDP 137 broadcast / node status | Windows / Samba host names, workgroups | Obsolete; current Windows and NAS devices are covered by WS-Discovery and mDNS. Not planned |
-| LLMNR (RFC 4795) | 224.0.0.252:5355 | Windows name resolution | Resolves names only, cannot enumerate; low value |
-| SLP (RFC 2608) | 239.255.255.253:427 | Old printers, VMware ESXi | Easy, few devices |
-| NAT-PMP / PCP (RFC 6886 / 6887) | UDP 5351 → gateway | Find the gateway and its external IP | Easy, gateway only |
-| ICMPv6 all-nodes ping | ff02::1 | List all IPv6 neighbours | Needs a raw socket or shelling out to `ping6` |
-| ARP sweep / ICMP ping sweep | L2 / L3 | Find hosts that announce nothing | Active scan, needs privileges; could be an option |
-| LLDP / CDP | L2 | Switches, APs, IP phones | Needs pcap / root; expensive |
-| DHCP (passive) | UDP 67/68 | Host names, vendor class | Needs root to bind port 68 |
-| BACnet Who-Is | UDP 47808 broadcast | Building automation | Only relevant on industrial sites |
-| KNXnet/IP Search | 224.0.23.12:3671 | Building automation | Same |
-| EtherNet/IP ListIdentity | UDP 44818 broadcast | PLCs | Same |
-| PROFINET DCP | L2 | PLCs | Needs a raw socket |
+No further discovery protocols are planned. Anything else (SLP, NAT-PMP, LLMNR, NetBIOS, vendor protocols such as SADP or MNDP, building-automation and industrial protocols, LLDP, sweeps) would have to be written without a device to test it against, and untested discovery code is not worth shipping.
 
-Vendor-specific (non-standard but common in practice): MikroTik MNDP (UDP 5678), Ubiquiti (UDP 10001), TP-Link Kasa (UDP 9999), Yeelight (239.255.255.250:1982), Hikvision SADP, Dahua DHDiscover (UDP 37810).
-
-Each protocol is an independent discovery module (see §5), so adding one later does not affect the rest.
+Nothing is persisted or exported either: credentials, the checkbox states and scan results all live in memory and are gone when the program exits.
 
 ## 4. ONVIF: credentials → RTSP URL
 
@@ -132,10 +117,9 @@ GUI (a block in the details pane, shown only for ONVIF devices):
 - Errors (authentication failure, timeout, SOAP fault) are shown in the block itself
 
 Credential handling:
-- Kept in memory only by default, per device (endpoint UUID); gone when the program exits
+- Kept in memory only, per device (endpoint UUID); gone when the program exits
 - The RTSP URL returned by the device contains no credentials; only "Show credentials in the URLs" builds `rtsp://user:pass@host/...`, with the credentials URL-encoded
 - Never written to logs
-- Persistence (system keychain): see §8
 
 Implementation notes:
 - Service and stream URLs reported by the device get their host replaced by the address the device was discovered at: requests carry credentials, so they never go anywhere else, and cameras that report a wrong or internal address still work
@@ -240,11 +224,8 @@ The Protocols column is `sources (application protocols)`, e.g. `DNS-SD, WS-Disc
 2. **Protocol checkboxes + WS-Discovery + SSDP + CoAP + ARP**
 3. **ONVIF**: credential input, RTSP URLs
 4. **BLE**: advertisement scan, then on-demand GATT service / characteristic listing
-5. (Later) candidates from §3.2, export, persistence
 
 ## 8. Open questions
 
-1. Persist ONVIF credentials in the system keychain? Currently planned as memory-only
-2. Add active host discovery (ping / ARP sweep) to find devices that announce nothing? Currently not planned
-3. Turning a protocol off removes its results from the list. The alternative is to keep them and only stop scanning
-4. GATT listing does not read characteristic values. Reading the readable ones (device name, Device Information, battery level) would be useful but can trigger pairing prompts on protected characteristics; could be a separate "Read values" action
+1. Turning a protocol off removes its results from the list. The alternative is to keep them and only stop scanning
+2. GATT listing does not read characteristic values. Reading the readable ones (device name, Device Information, battery level) would be useful but can trigger pairing prompts on protected characteristics; could be a separate "Read values" action
