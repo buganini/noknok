@@ -16,7 +16,7 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 
 | Item | Choice | Notes |
 |---|---|---|
-| GUI | PUI (`QPUIQ` 1.12) + PySide6 | `from PUI.PySide6 import *` |
+| GUI | PUI (`QPUIQ` 1.13) + PySide6 | `from PUI.PySide6 import *`; 1.13 is unreleased, install it from a local checkout (`uv pip install -e ../PUI`) until then |
 | DNS-SD / mDNS | `zeroconf` | Mature, cross-platform; bundles `ifaddr` for interface enumeration |
 | WS-Discovery | Hand-written (stdlib `socket` + `xml.etree`) | Small protocol, no dependency |
 | SSDP / UPnP | Hand-written | Same |
@@ -171,8 +171,7 @@ Device merging: a new record joins an existing device when any of its keys (IP /
 PUI mapping:
 
 - `Window` > `VBox`: a toolbar `HBox` (`Button`, `TextField`, `Label`) and a `Splitter`
-- Left: `Table` with a custom `BaseTableAdapter`; `clicked(row, col)` sets `state.selected`
-  - PUI's `Table` has no whole-row selection option, and an adapter refresh resets the model and drops the selection. The app subclasses `Table`, sets `SelectRows` in `update()` and restores the selected row from `state.selected`. This could move into PUI itself later
+- Left: `Table(adapter, selection=state("selected"))` with a custom `BaseTableAdapter` whose `rowKey(row)` is the device id, so the selection follows a device as rows are added and re-sorted (PUI 1.13)
   - Sorted numerically by IP; the filter matches IP / name / MAC / service type
 - Right: `Scroll` > `VBox`
   - The header and each protocol block are `Html(selectable=True)` key/value tables with clickable links
@@ -191,4 +190,3 @@ PUI mapping:
 
 1. Persist ONVIF credentials in the system keychain? Currently planned as memory-only
 2. Add active host discovery (ping / ARP sweep) to find devices that announce nothing? Currently not planned
-3. Whole-row selection in `Table`: keep the subclass in the app, or add it to PUI?
