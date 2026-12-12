@@ -308,9 +308,12 @@ def device_details(dev: Device, app):
 
 
 class NoknokApp(Application):
-    def __init__(self):
+    def __init__(self, version=""):
+        self.title_text = f"noknok {version}" if version else "noknok"
         # The application icon is what the macOS Dock shows; a window icon is not.
-        super().__init__(icon=ICON if os.path.exists(ICON) else None, title="noknok")
+        # No application title: Qt would append it to the window title on
+        # Windows and Linux ("noknok 1.0 - noknok").
+        super().__init__(icon=ICON if os.path.exists(ICON) else None)
         self.state = State()
         self.state.rev = 0
         self.state.selected = None
@@ -440,7 +443,7 @@ class NoknokApp(Application):
         if len(visible) != len(devices):
             count = f"{len(visible)} of {count}"
 
-        with Window(title="noknok", icon=ICON if os.path.exists(ICON) else None, size=(1100, 700), maximize=True):
+        with Window(title=self.title_text, icon=ICON if os.path.exists(ICON) else None, size=(1100, 700), maximize=True):
             with VBox():
                 with HBox():
                     for i, d in enumerate(self.discoveries):

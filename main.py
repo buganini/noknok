@@ -23,7 +23,7 @@ def main():
         except (AttributeError, OSError):
             pass
     from gui import NoknokApp
-    NoknokApp().run()
+    NoknokApp(VERSION).run()
 
 
 if __name__ == "__main__":
