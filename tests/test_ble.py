@@ -12,7 +12,7 @@ from discovery import ble, ble_worker
 from store import Store
 
 FAKE = [sys.executable, os.path.join(HERE, "fake_ble_worker.py")]
-BAND, OTHER = "AA:BB:CC:00:00:01", "AA:BB:CC:00:00:02"
+BAND, OTHER, THIRD = "AA:BB:CC:00:00:01", "AA:BB:CC:00:00:02", "AA:BB:CC:00:00:03"
 
 
 def wait_for(predicate, timeout=5.0):
@@ -110,10 +110,9 @@ class FormatTests(unittest.TestCase):
 
 
 class ModuleTests(unittest.TestCase):
-    def module(self, mode="normal", expiry=60.0, anonymous=True):
+    def module(self, mode="normal", expiry=60.0):
         store = Store()
         module = ble.Ble(store)
-        module.anonymous = anonymous
         module.command = FAKE + [mode]
         module.expiry = expiry
         module.start()
@@ -186,18 +185,11 @@ class ModuleTests(unittest.TestCase):
         time.sleep(0.5)
         self.assertEqual([d.ip for d in store.snapshot()], [BAND])
 
-    def test_nameless_devices_are_ignored_unless_asked_for(self):
-        store, module = self.module(anonymous=False)
-        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 2))
-        time.sleep(0.5)
-        # The nameless iBeacon is listed, the nameless Find My item is not.
-        self.assertEqual([d.ip for d in store.snapshot()], [BAND, OTHER])
-        module.set_anonymous(True)
+    def test_nameless_devices_are_marked_anonymous(self):
+        store, module = self.module()
         self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
-        module.set_anonymous(False)
-        self.assertEqual([d.ip for d in store.snapshot()], [BAND, OTHER])
-        time.sleep(0.5)
-        self.assertEqual([d.ip for d in store.snapshot()], [BAND, OTHER])
+        # Everything is listed; only the nameless Find My item is marked, the nameless iBeacon is not.
+        self.assertEqual({d.ip: d.anonymous for d in store.snapshot()}, {BAND: False, OTHER: False, THIRD: True})
 
     def test_stop_and_restart(self):
         store, module = self.module()

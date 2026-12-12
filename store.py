@@ -85,6 +85,11 @@ class Device:
         return f"{text} ({', '.join(self.apps)})" if self.apps else text
 
     @property
+    def anonymous(self) -> bool:
+        """Nothing but nameless BLE advertisements: hidden unless asked for."""
+        return bool(self.services) and all(s.extra.get("anonymous") for s in self.services.values())
+
+    @property
     def sort_key(self):
         return _ip_sort_key(self.ip) if self.addresses else (8, 0, self.name)
 

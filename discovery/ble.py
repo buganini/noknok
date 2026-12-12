@@ -34,8 +34,7 @@ class Ble(Discovery):
     command = ([sys.executable, "--ble-worker"] if getattr(sys, "frozen", False)
                else [sys.executable, "-m", "discovery.ble_worker"])
     expiry = EXPIRY
-    anonymous = False   # also list devices that advertise no name
-    always_listed = {"iBeacon"}   # kinds listed even without a name
+    always_listed = {"iBeacon"}   # kinds that are not marked anonymous when they have no name
 
     def __init__(self, store):
         super().__init__(store)
@@ -150,26 +149,17 @@ class Ble(Discovery):
             self._names[address] = name
         if kind:
             self._kinds[address] = kind
-        if not (name or kind in self.always_listed or self.anonymous):
-            return
         self._seen[address] = time.monotonic()
+        extra = {"ble": address}
+        if not (name or kind in self.always_listed):
+            extra["anonymous"] = "1"   # the GUI hides these unless "Anonymous BLE" is checked
         self.store.report(
             addresses=[address],
             names={name: 40} if name else None,
             service=Service(source=self.name, id=address, name=name, type=kind or "BLE",
                             details=[tuple(d) for d in message.get("details", [])],
-                            extra={"ble": address}, apps=[kind] if kind else []),
+                            extra=extra, apps=[kind] if kind else []),
         )
-
-    def set_anonymous(self, on: bool):
-        """List nameless devices too, or drop the ones listed and ignore them from now on."""
-        self.anonymous = on
-        if not on:
-            for address in [a for a in list(self._seen)
-                            if a not in self._names and self._kinds.get(a) not in self.always_listed]:
-                self._seen.pop(address, None)
-                self._keep.discard(address)
-                self.store.remove_service(self.name, address)
 
     def _expire(self, process):
         while self._process is process:

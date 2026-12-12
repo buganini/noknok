@@ -331,9 +331,7 @@ class NoknokApp(Application):
         self._tasks: queue.Queue = queue.Queue()
         self._running: list = []
         self._arp_wake = threading.Event()
-        self.state.ble_anonymous = False
-        if self.ble:
-            self.state("ble_anonymous").change(lambda on: self._tasks.put((self.ble.set_anonymous, on)))
+        self.state.ble_anonymous = False   # a display filter: nameless BLE devices are scanned either way
         for i, d in enumerate(self.discoveries):
             setattr(self.state, f"enabled{i}", d.default_enabled)
             self.state(f"enabled{i}").change(lambda on, d=d: self._tasks.put((self._set_enabled, d, on)))
@@ -426,6 +424,8 @@ class NoknokApp(Application):
     def content(self):
         self.state.rev  # redraw whenever the store changes
         devices = self.store.snapshot()
+        if not self.state.ble_anonymous:
+            devices = [d for d in devices if not d.anonymous]
         needle = (self.state.filter_live or "").strip().lower()
         visible = [d for d in devices if _matches(d, needle)]
         self.adapter.devices = visible
