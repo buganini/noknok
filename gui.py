@@ -307,7 +307,8 @@ def device_details(dev: Device, app):
 
 class NoknokApp(Application):
     def __init__(self):
-        super().__init__(title="noknok")
+        # The application icon is what the macOS Dock shows; a window icon is not.
+        super().__init__(icon=ICON if os.path.exists(ICON) else None, title="noknok")
         self.state = State()
         self.state.rev = 0
         self.state.selected = None
