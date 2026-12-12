@@ -154,6 +154,7 @@ class WsDiscovery(Prober):
         endpoint, ip = match["endpoint"], match["ip"]
         metadata = self._metadata.get(endpoint, {})
         onvif = onvif_info(match["scopes"]) if is_onvif(match) else {}
+        xaddr = next((x for x in match["xaddrs"] if url_host_is(x, ip)), "")
 
         details = [("Endpoint", endpoint)]
         if match["types"]:
@@ -187,5 +188,7 @@ class WsDiscovery(Prober):
                 type="ONVIF" if is_onvif(match) else " ".join(match["types"]) or "WS-Discovery",
                 url=url if url_host_is(url, ip) else "",
                 details=details,
+                # The device service the ONVIF client talks to.
+                extra={"onvif": xaddr} if xaddr and is_onvif(match) else {},
             ),
         )

@@ -1,6 +1,6 @@
 # noknok — Local Network Service Scanner: Design
 
-Status: phases 1 and 2 done　Date: 2026-12-12
+Status: phases 1 to 3 done　Date: 2026-12-12
 
 ## 1. Goals
 
@@ -120,14 +120,20 @@ Authentication:
 
 GUI (a block in the details pane, shown only for ONVIF devices):
 - Username `TextField`, password `MaskedField`, a "Get streams" button
-- Result: one row per profile — name, encoding / resolution, RTSP URL (selectable), "Copy", "Copy with credentials"
+- Result: one row per profile — name, encoding / resolution, RTSP URL (selectable). A "Show credentials in the URLs" checkbox, off by default, switches every URL to the form with credentials (PUI has no clipboard API, so the URL is copied by selecting it)
 - Errors (authentication failure, timeout, SOAP fault) are shown in the block itself
 
 Credential handling:
 - Kept in memory only by default, per device (endpoint UUID); gone when the program exits
-- The RTSP URL returned by the device contains no credentials; only "Copy with credentials" builds `rtsp://user:pass@host/...`, with the credentials URL-encoded
+- The RTSP URL returned by the device contains no credentials; only "Show credentials in the URLs" builds `rtsp://user:pass@host/...`, with the credentials URL-encoded
 - Never written to logs
 - Persistence (system keychain): see §8
+
+Implementation notes:
+- Service and stream URLs reported by the device get their host replaced by the address the device was discovered at: requests carry credentials, so they never go anywhere else, and cameras that report a wrong or internal address still work
+- The device clock is read first (`GetSystemDateAndTime`, unauthenticated) and its offset applied to the WS-Security timestamp
+- On HTTP 401 the request is retried with HTTP Digest authentication
+- A profile whose `GetStreamUri` fails is listed with the error; the others are still shown
 
 ## 5. Architecture
 

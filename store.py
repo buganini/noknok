@@ -16,6 +16,7 @@ class Service:
     port: int | None = None
     url: str = ""
     details: list[tuple[str, str]] = field(default_factory=list)
+    extra: dict[str, str] = field(default_factory=dict)   # data for the program, not shown as-is
 
 
 def _ip_sort_key(addr: str):
