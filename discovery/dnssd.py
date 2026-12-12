@@ -38,31 +38,42 @@ class DnsSd(Discovery):
         self._zc: Zeroconf | None = None
         self._lock = threading.Lock()
         self._browsers: dict[str, ServiceBrowser] = {}
+        self._pool: ThreadPoolExecutor | None = None
+        self._stopped = True
+
+    def start(self):
+        if not self._stopped:
+            return
+        self._stopped = False
         # zeroconf invokes handlers on its event loop thread, where blocking
         # calls are not allowed, so all real work is handed to this pool.
         self._pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="dnssd")
-        self._stopped = False
-
-    def start(self):
         self._zc = Zeroconf()
         self._browse(META, self._on_type)
 
     def rescan(self):
         """Restart every browser so each type is queried afresh."""
+        if self._stopped:
+            return
         with self._lock:
             browsers, self._browsers = self._browsers, {}
         for browser in browsers.values():
-            self._pool.submit(self._cancel, browser)
-        self._pool.submit(self._browse, META, self._on_type)
+            self._submit(self._cancel, browser)
+        self._submit(self._browse, META, self._on_type)
         for type_ in browsers:
             if type_ != META:
-                self._pool.submit(self._browse, type_, self._on_service)
+                self._submit(self._browse, type_, self._on_service)
 
     def stop(self):
+        if self._stopped:
+            return
         self._stopped = True
         self._pool.shutdown(wait=False, cancel_futures=True)
-        if self._zc:
-            self._zc.close()
+        with self._lock:
+            self._browsers = {}
+        zc, self._zc = self._zc, None
+        if zc:
+            zc.close()
 
     # -- browsing ----------------------------------------------------------
 
@@ -102,9 +113,12 @@ class DnsSd(Discovery):
     # -- resolving ---------------------------------------------------------
 
     def _resolve(self, type_: str, name: str):
+        zc = self._zc
+        if zc is None:
+            return
         try:
             info = ServiceInfo(type_, name)
-            if not info.request(self._zc, RESOLVE_TIMEOUT_MS):
+            if not info.request(zc, RESOLVE_TIMEOUT_MS):
                 return
         except Exception as e:
             log.debug("cannot resolve %s: %s", name, e)
@@ -139,6 +153,8 @@ class DnsSd(Discovery):
         if host:
             names[host.removesuffix(".local")] = 50
 
+        if self._stopped:
+            return
         self.store.report(
             addresses=addresses,
             hostnames=[host],

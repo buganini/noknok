@@ -44,6 +44,7 @@ class Device:
     uuids: set[str] = field(default_factory=set)
     mac: str = ""
     names: dict[str, int] = field(default_factory=dict)   # name -> priority, lower wins
+    name_sources: dict[str, str] = field(default_factory=dict)   # name -> protocol that reported it
     services: dict[tuple[str, str], Service] = field(default_factory=dict)
     first_seen: float = 0.0
     last_seen: float = 0.0
@@ -78,7 +79,7 @@ class Device:
     def copy(self) -> "Device":
         return Device(
             self.id, set(self.addresses), set(self.hostnames), set(self.uuids), self.mac,
-            dict(self.names), dict(self.services), self.first_seen, self.last_seen,
+            dict(self.names), dict(self.name_sources), dict(self.services), self.first_seen, self.last_seen,
         )
 
 
@@ -128,6 +129,8 @@ class Store:
             for name, prio in (names or {}).items():
                 if name:
                     dev.names[name] = min(prio, dev.names.get(name, prio))
+                    if service is not None:
+                        dev.name_sources.setdefault(name, service.source)
             if mac:
                 dev.mac = mac
             if service is not None:
@@ -144,6 +147,8 @@ class Store:
         dev.mac = dev.mac or other.mac
         for name, prio in other.names.items():
             dev.names[name] = min(prio, dev.names.get(name, prio))
+        for name, source in other.name_sources.items():
+            dev.name_sources.setdefault(name, source)
         dev.services.update(other.services)
         dev.first_seen = min(dev.first_seen, other.first_seen)
         for k in other.keys:
@@ -158,12 +163,45 @@ class Store:
                 if dev.services.pop((source, service_id), None) is not None:
                     changed = True
                     if not dev.services:
-                        del self._devices[dev.id]
-                        for k in dev.keys:
-                            if self._index.get(k) == dev.id:
-                                del self._index[k]
+                        self._drop(dev)
         if changed:
             self._changed()
+
+    def remove_source(self, source: str):
+        """Drop everything a protocol reported (it was switched off)."""
+        changed = False
+        with self._lock:
+            for dev in list(self._devices.values()):
+                keys = [k for k in dev.services if k[0] == source]
+                for k in keys:
+                    del dev.services[k]
+                for name in [n for n, src in dev.name_sources.items() if src == source]:
+                    del dev.name_sources[name]
+                    dev.names.pop(name, None)
+                if keys:
+                    changed = True
+                    if not dev.services:
+                        self._drop(dev)
+        if changed:
+            self._changed()
+
+    def set_macs(self, macs: dict[str, str]):
+        """Fill in MAC addresses of known devices; never creates a device."""
+        changed = False
+        with self._lock:
+            for ip, mac in macs.items():
+                dev = self._devices.get(self._index.get(ip))
+                if dev is not None and dev.mac != mac:
+                    dev.mac = mac
+                    changed = True
+        if changed:
+            self._changed()
+
+    def _drop(self, dev: Device):
+        del self._devices[dev.id]
+        for k in dev.keys:
+            if self._index.get(k) == dev.id:
+                del self._index[k]
 
     def _changed(self):
         if self.on_change:

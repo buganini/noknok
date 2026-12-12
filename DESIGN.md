@@ -1,6 +1,6 @@
 # noknok — Local Network Service Scanner: Design
 
-Status: draft (phase 1 done)　Date: 2026-12-12
+Status: phases 1 and 2 done　Date: 2026-12-12
 
 ## 1. Goals
 
@@ -77,6 +77,11 @@ GATT services and characteristics:
 - Parse the system's `arp -an` to fill in MAC addresses (reads the cache only; sends no ARP)
 - Not a protocol of its own: no checkbox, always on
 
+Notes on the current implementation of the three probing protocols (WS-Discovery, SSDP, CoAP):
+- IPv4 only: the probes go to the IPv4 groups from every non-loopback IPv4 interface. The IPv6 groups (ff02::c, ff02::fd) are not probed yet
+- URLs taken from a response (WSD XAddrs, SSDP `LOCATION`, presentation URLs) are fetched or offered only when their host is the address the response came from, with no redirects, a timeout and a size cap. A device cannot make noknok send requests to another host
+- XML with a DTD is refused
+
 ### 3.2 Other standard / common discovery protocols (candidates, not in v1)
 
 | Protocol | Transport | Purpose | Assessment |
@@ -133,6 +138,8 @@ noknok/
   store.py           device data model and merge logic
   discovery/
     base.py          Discovery interface: start() / rescan() / stop(); restartable; `default_enabled`
+    prober.py        shared base for multicast probe / unicast answer protocols
+    net.py           interface list, guarded HTTP fetch and XML parsing
     dnssd.py
     wsd.py
     ssdp.py
@@ -141,6 +148,7 @@ noknok/
     arp.py
   onvif.py           SOAP client (§4)
   requirements.txt
+  tests/             parsers, store, and end-to-end runs against fake devices on this host
 ```
 
 ### Data model

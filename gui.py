@@ -1,16 +1,22 @@
 """PUI views: device table on the left, details of the selected device on the right."""
 from __future__ import annotations
 
+import logging
+import queue
 import threading
 import time
 
 from PUI.PySide6 import *
 
 import discovery
+from discovery.arp import read_arp
 from store import Device, Store
 
-COLUMNS = ["IP", "Name", "Protocols", "Services"]
+log = logging.getLogger(__name__)
+
+COLUMNS = ["Address", "Name", "MAC", "Protocols", "Services"]
 REDRAW_INTERVAL = 0.3
+ARP_INTERVAL = 5
 
 
 class DeviceAdapter(BaseTableAdapter):
@@ -37,6 +43,8 @@ class DeviceAdapter(BaseTableAdapter):
         if col == 1:
             return dev.name
         if col == 2:
+            return dev.mac
+        if col == 3:
             return ", ".join(dev.sources)
         return len(dev.services)
 
@@ -139,19 +147,69 @@ class NoknokApp(Application):
         self.adapter = DeviceAdapter()
         self.discoveries = [cls(self.store) for cls in discovery.ALL]
 
+        # Starting and stopping a protocol can block, so it happens on one
+        # worker thread, in the order the user asked for it.
+        self._tasks: queue.Queue = queue.Queue()
+        self._running: list = []
+        self._arp_wake = threading.Event()
+        for i, d in enumerate(self.discoveries):
+            setattr(self.state, f"enabled{i}", d.default_enabled)
+            self.state(f"enabled{i}").change(lambda on, d=d: self._tasks.put((self._set_enabled, d, on)))
+
     # -- lifecycle ---------------------------------------------------------
 
     def run(self, **kwargs):
         for d in self.discoveries:
-            d.start()
-        threading.Thread(target=self._notifier, daemon=True).start()
+            if d.default_enabled:
+                self._tasks.put((self._set_enabled, d, True))
+        for target in (self._worker, self._notifier, self._arp):
+            threading.Thread(target=target, daemon=True).start()
         try:
             super().run(**kwargs)
         finally:
             self._quit_event.set()
             self._dirty.set()
+            self._arp_wake.set()
+            self._tasks.put(None)
             for d in self.discoveries:
                 d.stop()
+
+    def _worker(self):
+        while True:
+            task = self._tasks.get()
+            if task is None or self._quit_event.is_set():
+                return
+            fn, *args = task
+            try:
+                fn(*args)
+            except Exception:
+                log.exception("discovery control failed")
+
+    def _set_enabled(self, d, on):
+        if on == (d in self._running):
+            return
+        if on:
+            d.start()
+            self._rescan(skip=d)   # start() already scans
+            self._running.append(d)
+        else:
+            self._running.remove(d)
+            d.stop()
+            self.store.remove_source(d.name)
+            self._rescan()
+
+    def _rescan(self, skip=None):
+        for d in self._running:
+            if d is not skip:
+                d.rescan()
+        self._arp_wake.set()
+
+    def _arp(self):
+        """Keep MAC addresses of the listed devices up to date from the ARP cache."""
+        while not self._quit_event.is_set():
+            self.store.set_macs(read_arp())
+            self._arp_wake.wait(ARP_INTERVAL)
+            self._arp_wake.clear()
 
     def _notifier(self):
         """Coalesce store changes into at most one redraw per interval."""
@@ -166,8 +224,7 @@ class NoknokApp(Application):
     # -- actions -----------------------------------------------------------
 
     def rescan(self, e):
-        for d in self.discoveries:
-            d.rescan()
+        self._tasks.put((self._rescan,))
 
     # -- view --------------------------------------------------------------
 
@@ -188,6 +245,10 @@ class NoknokApp(Application):
 
         with Window(title="noknok", size=(1100, 700)):
             with VBox():
+                with HBox():
+                    for i, d in enumerate(self.discoveries):
+                        Checkbox(d.name, self.state(f"enabled{i}"))
+                    Spacer()
                 with HBox():
                     Button("Rescan").click(self.rescan)
                     TextField(self.state("filter"), self.state("filter_live"),
