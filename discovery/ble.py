@@ -41,6 +41,7 @@ class Ble(Discovery):
         self._process = None
         self._seen = {}       # address -> time of the last advertisement
         self._names = {}      # address -> last name advertised; a name is not in every advertisement
+        self._kinds = {}      # address -> "iBeacon" | "Mesh"; these are listed even without a name
         self._keep = set()    # addresses exempt from expiry (GATT read or being read)
         self._pending = {}    # request id -> [threading.Event, result]
         self._next_request = 0
@@ -50,7 +51,7 @@ class Ble(Discovery):
     def start(self):
         if self._process is not None:
             return
-        self._seen, self._keep, self._names = {}, set(), {}
+        self._seen, self._keep, self._names, self._kinds = {}, set(), {}, {}
         self.error = ""
         try:
             process = subprocess.Popen(self.command, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -131,15 +132,18 @@ class Ble(Discovery):
     def _advertisement(self, message):
         address = message["adv"]
         name = message.get("name") or self._names.get(address, "")
+        kind = message.get("kind") or ""
         if name:
             self._names[address] = name
-        elif not self.anonymous:
+        if kind:
+            self._kinds[address] = kind
+        if not (name or kind or self.anonymous or address in self._kinds):
             return
         self._seen[address] = time.monotonic()
         self.store.report(
             addresses=[address],
             names={name: 40} if name else None,
-            service=Service(source=self.name, id=address, name=name, type=message.get("kind") or "BLE",
+            service=Service(source=self.name, id=address, name=name, type=kind or "BLE",
                             details=[tuple(d) for d in message.get("details", [])],
                             extra={"ble": address}),
         )
@@ -148,7 +152,7 @@ class Ble(Discovery):
         """List nameless devices too, or drop the ones listed and ignore them from now on."""
         self.anonymous = on
         if not on:
-            for address in [a for a in list(self._seen) if a not in self._names]:
+            for address in [a for a in list(self._seen) if a not in self._names and a not in self._kinds]:
                 self._seen.pop(address, None)
                 self._keep.discard(address)
                 self.store.remove_service(self.name, address)
@@ -161,6 +165,7 @@ class Ble(Discovery):
                 if now - seen > self.expiry and address not in self._keep and self._process is process:
                     self._seen.pop(address, None)
                     self._names.pop(address, None)
+                    self._kinds.pop(address, None)
                     self.store.remove_service(self.name, address)
 
     # -- GATT --------------------------------------------------------------

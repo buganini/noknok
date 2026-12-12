@@ -100,7 +100,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_scan_and_gatt(self):
         store, module = self.module()
-        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 2))
+        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
         band = next(d for d in store.snapshot() if d.ip == BAND)
         service, = band.services.values()
         self.assertEqual((band.name, service.source, service.type, service.extra), ("Fake Band", "BLE", "BLE", {"ble": BAND}))
@@ -117,7 +117,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_expiry_spares_devices_with_a_gatt_read(self):
         store, module = self.module("once", expiry=0.6)
-        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 2))
+        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
         module.read_gatt(BAND)
         self.assertTrue(wait_for(lambda: [d.ip for d in store.snapshot()] == [BAND]))
         time.sleep(0.5)
@@ -125,19 +125,20 @@ class ModuleTests(unittest.TestCase):
 
     def test_nameless_devices_are_ignored_unless_asked_for(self):
         store, module = self.module(anonymous=False)
-        self.assertTrue(wait_for(lambda: store.snapshot()))
-        time.sleep(0.5)
-        self.assertEqual([d.ip for d in store.snapshot()], [BAND])
-        module.set_anonymous(True)
         self.assertTrue(wait_for(lambda: len(store.snapshot()) == 2))
-        module.set_anonymous(False)
-        self.assertEqual([d.ip for d in store.snapshot()], [BAND])
         time.sleep(0.5)
-        self.assertEqual([d.ip for d in store.snapshot()], [BAND])
+        # The nameless iBeacon is listed, the plain nameless device is not.
+        self.assertEqual([d.ip for d in store.snapshot()], [BAND, OTHER])
+        module.set_anonymous(True)
+        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
+        module.set_anonymous(False)
+        self.assertEqual([d.ip for d in store.snapshot()], [BAND, OTHER])
+        time.sleep(0.5)
+        self.assertEqual([d.ip for d in store.snapshot()], [BAND, OTHER])
 
     def test_stop_and_restart(self):
         store, module = self.module()
-        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 2))
+        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
         module.stop()
         store.remove_source("BLE")
         time.sleep(0.5)
@@ -145,7 +146,7 @@ class ModuleTests(unittest.TestCase):
         with self.assertRaises(ble.GattError):
             module.read_gatt(BAND)
         module.start()
-        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 2))
+        self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS permission failure")
     def test_worker_killed_for_missing_permission(self):

@@ -65,7 +65,7 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 - Off by default because enabling it makes macOS ask for Bluetooth permission, and because a busy environment adds dozens of unrelated devices
 - Runs continuously while enabled, like DNS-SD; "Rescan" restarts the scanner
 
-While BLE is on, an "Anonymous BLE" checkbox (off by default) appears after it. Unless it is checked, devices that have never advertised a name are ignored: they are most of what a scan sees and are rarely what one is looking for. This also hides nameless beacons.
+While BLE is on, an "Anonymous BLE" checkbox (off by default) appears after it. Unless it is checked, devices that have never advertised a name are ignored: they are most of what a scan sees and are rarely what one is looking for. iBeacons and Mesh nodes are listed regardless, named or not.
 
 Recognised advertisement kinds (shown as the service type instead of "BLE"):
 - iBeacon: Apple manufacturer data starting `02 15`; proximity UUID, major, minor, measured power
