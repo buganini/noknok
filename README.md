@@ -87,7 +87,7 @@ Builds for the platform it runs on, with PyInstaller:
 |---|---|
 | macOS | `dist/noknok.app` and `noknok-v<version>-macos-<arch>.dmg` (needs `brew install create-dmg`). Asks for a codesign identity; with one, the app is signed, and the dmg signed and notarized |
 | Windows | `dist/noknok/` and `noknok-v<version>-windows-<arch>.zip` |
-| Linux | `dist/noknok/` and `dist/noknok-v<version>-x86_64.AppImage` (x86_64 only; needs `ldd`; downloads sharun, uruntime and DwarFS once, pinned by checksum). sharun bundles glibc, so the AppImage does not depend on the build machine's glibc version |
+| Linux | `dist/noknok/` and `dist/noknok-v<version>-x86_64.AppImage` (x86_64 only; needs `file`, `readelf`, `patchelf` and `ldd`: `sudo apt install file binutils patchelf`; downloads sharun, uruntime and DwarFS once, pinned by checksum). sharun bundles glibc, so the AppImage does not depend on the build machine's glibc version |
 
 `--no-sign` skips signing without asking, `--sign IDENTITY` signs without
 asking, `--no-archive` stops after PyInstaller. The version comes from

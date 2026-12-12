@@ -46,6 +46,9 @@ root="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 # What the application starts its BLE worker with: the launcher, not the bare
 # executable, which would run on the host's loader.
 export NOKNOK_LAUNCHER="$root/bin/{name}"
+# The host's GIO modules (gvfs, dconf) are built against the host's glib and
+# fail to load into the bundled one; point GIO at a directory with none.
+export GIO_MODULE_DIR="$root/shared/lib/gio-modules-none"
 exec "$root/bin/{name}" "$@"
 '''
 ENV = '''APPDIR=${{SHARUN_DIR}}
@@ -128,8 +131,9 @@ def external_dependencies(files, internal, environment):
 def build_appimage(onedir, name, version, output_dir, cache, icon=None):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Linux AppImage packaging supports native x86_64 builds only")
-    if not shutil.which("ldd"):
-        raise RuntimeError("Missing build tool: ldd")
+    for command in ("bash", "file", "readelf", "patchelf", "ldd"):   # what sharun's lib4bin needs
+        if not shutil.which(command):
+            raise RuntimeError(f"Missing build tool: {command} (on Ubuntu: sudo apt install file binutils patchelf)")
     onedir = Path(onedir).resolve()
     if not (onedir / name).is_file():
         raise FileNotFoundError(f"Expected the PyInstaller executable {onedir / name}")
@@ -142,11 +146,7 @@ def build_appimage(onedir, name, version, output_dir, cache, icon=None):
         staging = Path(directory)
         appdir = staging / "AppDir"
         internal = appdir / "shared/bin/_internal"
-        (appdir / "shared/bin").mkdir(parents=True)
-        (appdir / "bin").mkdir()
-        # The bootloader and its _internal directory stay together, untouched.
-        shutil.copy2(onedir / name, appdir / "shared/bin" / name)
-        shutil.copytree(onedir / "_internal", internal, symlinks=True)
+        appdir.mkdir()
 
         # Everything the onedir links against outside itself goes to shared/lib.
         libraries = elf_files(onedir / "_internal")
@@ -161,15 +161,33 @@ def build_appimage(onedir, name, version, output_dir, cache, icon=None):
             subprocess.run([str(tools["sharun"]), "lib4bin", "--libs-only", "--with-hooks", "--dst-dir", str(appdir),
                             *(str(path) for path in dependencies[start:start + 100])], env=environment, check=True)
 
+        if not (appdir / "shared/lib/libc.so.6").is_file():
+            raise RuntimeError("sharun did not collect glibc")
+
+        # The bootloader and its _internal directory stay together, untouched.
+        # They are added only now: lib4bin, finding shared/bin/_internal, would
+        # move its contents into shared/lib and leave a symlink in its place.
+        (appdir / "shared/bin").mkdir(parents=True, exist_ok=True)
+        (appdir / "bin").mkdir(exist_ok=True)
+        shutil.copy2(onedir / name, appdir / "shared/bin" / name)
+        shutil.copytree(onedir / "_internal", internal, symlinks=True)
         # sharun, called by the application's name, runs shared/bin/<name> on the bundled loader.
         shutil.copy2(tools["sharun"], appdir / "sharun")
         os.link(appdir / "sharun", appdir / "bin" / name)
-        # PyInstaller points LD_LIBRARY_PATH at _internal and re-executes itself;
-        # the bundled loader must find the bundled glibc there, not the host's.
-        for library in GLIBC:
-            if (appdir / "shared/lib" / library).exists():
-                (internal / library).unlink(missing_ok=True)
-                (internal / library).symlink_to(Path("../../lib") / library)
+        # PyInstaller points LD_LIBRARY_PATH at _internal and re-executes itself,
+        # so the bundled loader then searches only there. Everything collected
+        # is made visible in _internal: glibc above all, which must never come
+        # from the host once the loader is the bundled one.
+        for library in sorted((appdir / "shared/lib").iterdir()):
+            if ".so" not in library.name or library.name.startswith("ld-linux"):
+                continue
+            link = internal / library.name
+            if library.name in GLIBC:
+                link.unlink(missing_ok=True)
+            if not link.exists() and not link.is_symlink():
+                link.symlink_to(Path("../../lib") / library.name)
+        if (internal / "libc.so.6").resolve() != (appdir / "shared/lib/libc.so.6").resolve():
+            raise RuntimeError("The bundled glibc is not the one _internal resolves to")
 
         (appdir / ".env").write_text(ENV.format(name=name))
         (appdir / "AppRun").write_text(APP_RUN.format(name=name))
