@@ -1,6 +1,6 @@
 # noknok — Local Network Service Scanner: Design
 
-Status: draft (phase 1 in progress)　Date: 2026-12-12
+Status: draft (phase 1 done)　Date: 2026-12-12
 
 ## 1. Goals
 
@@ -9,6 +9,7 @@ Find devices on the local network and the services they announce, and present th
 - Left: a table of discovered devices
 - Right: details of the selected device (addresses, names, services and attributes reported by each protocol)
 - ONVIF devices: enter a username and password to obtain the RTSP stream URLs
+- A row of checkboxes chooses which protocols are scanned
 
 Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning across subnets.
 
@@ -21,6 +22,7 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 | WS-Discovery | Hand-written (stdlib `socket` + `xml.etree`) | Small protocol, no dependency |
 | SSDP / UPnP | Hand-written | Same |
 | CoAP | Hand-written (stdlib `socket`) | Only GET, option encoding and Block2 are needed |
+| BLE | `bleak` | Cross-platform BLE scanning; asyncio, run on its own thread |
 | ONVIF SOAP | Hand-written (`urllib` + `hashlib`) | Four calls only; zeep is not worth pulling in |
 | Environment | `uv` venv, `requirements.txt` | |
 
@@ -53,8 +55,19 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 - Multicast responses are randomly delayed by the spec (default leisure about 5 s), so the listen window is longer than for WSD / SSDP
 - Plain CoAP on 5683 only; CoAPS (DTLS, 5684) is out of scope
 
+**BLE advertisements** (Bluetooth Low Energy, via `bleak`) — off by default
+- Passive/active scan with `BleakScanner`; each advertisement updates the device it came from
+- Yields: address, local name, RSSI, TX power, service UUIDs, service data, manufacturer data (company ID resolved to a name where known)
+- Scan only: no connection and no GATT enumeration
+- BLE devices have no IP, so they are keyed by their BLE address and do not merge with IP devices. On macOS CoreBluetooth hides the real MAC and gives a per-host UUID instead; that UUID is the key there
+- Many devices rotate random addresses, so BLE entries expire when not seen for about 60 s; without this the list only grows
+- RSSI changes on every advertisement; updates go through the same redraw throttle as everything else
+- Off by default because enabling it makes macOS ask for Bluetooth permission, and because a busy environment adds dozens of unrelated devices
+- Runs continuously while enabled, like DNS-SD; "Rescan" restarts the scanner
+
 **Auxiliary: ARP table**
 - Parse the system's `arp -an` to fill in MAC addresses (reads the cache only; sends no ARP)
+- Not a protocol of its own: no checkbox, always on
 
 ### 3.2 Other standard / common discovery protocols (candidates, not in v1)
 
@@ -111,11 +124,12 @@ noknok/
   gui.py             PUI Application / views
   store.py           device data model and merge logic
   discovery/
-    base.py          Discovery interface: start() / rescan() / stop()
+    base.py          Discovery interface: start() / rescan() / stop(); restartable; `default_enabled`
     dnssd.py
     wsd.py
     ssdp.py
     coap.py
+    ble.py
     arp.py
   onvif.py           SOAP client (§4)
   requirements.txt
@@ -125,7 +139,7 @@ noknok/
 
 ```
 Device
-  keys        merge keys: every IP, host name and endpoint UUID
+  keys        merge keys: every IP, host name, endpoint UUID and BLE address
   addresses   IPv4 / IPv6
   hostnames
   mac
@@ -134,16 +148,16 @@ Device
   first_seen / last_seen
 
 Service
-  source      "DNS-SD" | "WS-Discovery" | "SSDP" | "CoAP"
+  source      "DNS-SD" | "WS-Discovery" | "SSDP" | "CoAP" | "BLE"
   name, type, port, url
-  details     ordered key/value pairs (TXT attributes, scopes, UPnP description, CoAP resources, …)
+  details     ordered key/value pairs (TXT attributes, scopes, UPnP description, CoAP resources, BLE advertisement fields, …)
 ```
 
 Device merging: a new record joins an existing device when any of its keys (IP / host name / UUID) matches; if it matches several devices, they are merged into one. This puts the IPv4 address, the IPv6 addresses and the reports of several protocols for one machine on a single row.
 
 ### Threading
 
-- Each discovery module runs in the background (zeroconf has its own threads; WSD / SSDP / CoAP get one send/receive thread each; HTTP fetches use a small thread pool)
+- Each discovery module runs in the background (zeroconf has its own threads; WSD / SSDP / CoAP get one send/receive thread each; BLE runs an asyncio loop on its own thread; HTTP fetches use a small thread pool)
 - All of them write into a shared, locked `Store`
 - A notifier thread coalesces `Store` changes and bumps `state.rev` at most about every 300 ms, which triggers a PUI redraw. This avoids redraw storms during the initial burst of responses
 - ONVIF queries also run in the background and write their results back into state
@@ -152,9 +166,10 @@ Device merging: a new record joins an existing device when any of its keys (IP /
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
+│ [x] DNS-SD  [x] WS-Discovery  [x] SSDP  [x] CoAP  [ ] BLE            │
 │ [Rescan]  [Filter: ____________]                          12 devices │
 ├───────────────────────────────────┬──────────────────────────────────┤
-│ IP            Name     MAC  Proto  #│ Living-Room-Cam                  │
+│ Address       Name     MAC  Proto  #│ Living-Room-Cam                  │
 │ 192.168.1.1   router   …   SSDP   3│ 192.168.1.20 · fe80::… · MAC     │
 │ 192.168.1.20  Cam      …   WSD    1│                                  │
 │ 192.168.1.31  printer  …   DNS-SD 4│ ── ONVIF ──                      │
@@ -170,24 +185,33 @@ Device merging: a new record joins an existing device when any of its keys (IP /
 
 PUI mapping:
 
-- `Window` > `VBox`: a toolbar `HBox` (`Button`, `TextField`, `Label`) and a `Splitter`
+- `Window` > `VBox`: a protocol row, a toolbar `HBox` (`Button`, `TextField`, `Label`) and a `Splitter`
+- Protocol row: one `Checkbox` per discovery module, generated from the module list, each bound to its own state flag
+  - Initial value is the module's `default_enabled`: on for DNS-SD, WS-Discovery, SSDP and CoAP, off for BLE
+  - Only enabled modules run. Turning one off stops it and removes its services from the list; a device left with no services disappears
+  - Turning one on starts it. Any toggle then triggers a rescan of every enabled module, the same as pressing "Rescan"
+  - Not persisted: every launch starts from the defaults
 - Left: `Table(adapter, selection=state("selected"))` with a custom `BaseTableAdapter` whose `rowKey(row)` is the device id, so the selection follows a device as rows are added and re-sorted (PUI 1.13)
-  - Sorted numerically by IP; the filter matches IP / name / MAC / service type
+  - The first column is the device's best address: its IP, or the BLE address for BLE-only devices, which sort after the IP devices
+  - Sorted numerically by IP; the filter matches address / name / MAC / service type
 - Right: `Scroll` > `VBox`
   - Built from PUI widgets only, no hand-written HTML: bold `Label` headings, and a `Grid` of key / value `Label`s per block (values are selectable)
   - Service URLs get an "Open in browser" `Button`
   - The ONVIF block adds `TextField`, `MaskedField` and `Button`
 
-"Rescan": re-send the WSD / SSDP / CoAP probes and re-read the ARP table. DNS-SD listens continuously and needs no restart. The existing list is not cleared (`last_seen` tells old from new).
+"Rescan": for every enabled module, re-send the WSD / SSDP / CoAP probes, restart the DNS-SD browsers and the BLE scanner, and re-read the ARP table. The existing list is not cleared (`last_seen` tells old from new).
 
 ## 7. Phases
 
 1. **Skeleton**: Store, merge logic, GUI layout, DNS-SD
-2. **WS-Discovery + SSDP + CoAP + ARP**
+2. **Protocol checkboxes + WS-Discovery + SSDP + CoAP + ARP**
 3. **ONVIF**: credential input, RTSP URLs
-4. (Later) candidates from §3.2, export, persistence
+4. **BLE**
+5. (Later) candidates from §3.2, export, persistence
 
 ## 8. Open questions
 
 1. Persist ONVIF credentials in the system keychain? Currently planned as memory-only
 2. Add active host discovery (ping / ARP sweep) to find devices that announce nothing? Currently not planned
+3. Turning a protocol off removes its results from the list. The alternative is to keep them and only stop scanning
+4. BLE is scan-only. Connecting to list GATT services is possible with `bleak` but is intrusive and slow; not planned
