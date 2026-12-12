@@ -1,6 +1,6 @@
 import sys
 
-VERSION = "1.0"
+VERSION = "1.1"
 BLE_WORKER_FLAG = "--ble-worker"
 
 
