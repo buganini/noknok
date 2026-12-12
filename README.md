@@ -19,6 +19,12 @@ scan; toggling one rescans, and unchecking one removes its results.
 | **CoAP** | IoT devices | `GET /.well-known/core` to 224.0.1.187:5683 | One row per resource with its attributes |
 | **Bluetooth LE** (off by default) | Wearables, sensors, beacons, anything advertising. Devices that advertise no name are listed only with "Anonymous BLE" checked (off by default); iBeacons and Mesh nodes are always listed | Passive advertisement scan through [bleak](https://github.com/hbldh/bleak) | Address, local name, RSSI, manufacturer data, service UUIDs and service data |
 
+The Protocols column shows how a device was found and, in parentheses, the
+application protocols it announced, for example
+`DNS-SD, WS-Discovery (IPP, ONVIF)`. Only what the device itself announced is
+listed (a DNS-SD service type, a WS-Discovery type, a UPnP device or service
+type, an iBeacon or Mesh advertisement); nothing is guessed from ports.
+
 Results from different protocols are merged into one device when they share an
 address, host name or UUID.
 

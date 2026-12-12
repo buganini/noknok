@@ -230,6 +230,8 @@ PUI mapping:
   - The ONVIF block adds `TextField`, `MaskedField` and `Button`
   - The BLE block shows the advertisement fields and a "Read GATT" `Button`; the result is a `Tree` of service → characteristic → descriptor, each characteristic with its properties
 
+The Protocols column is `sources (application protocols)`, e.g. `DNS-SD, WS-Discovery (IPP, ONVIF)`. Application protocols come from `discovery/apps.py`, which maps announced types (DNS-SD service types, WSD types, UPnP device / service types) to names; ONVIF, iBeacon and Mesh are set by their modules. Types without a mapping add nothing.
+
 "Rescan": for every enabled module, re-send the WSD / SSDP / CoAP probes, restart the DNS-SD browsers and the BLE scanner, and re-read the ARP table. The existing list is not cleared (`last_seen` tells old from new).
 
 ## 7. Phases

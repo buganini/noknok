@@ -145,7 +145,7 @@ class Ble(Discovery):
             names={name: 40} if name else None,
             service=Service(source=self.name, id=address, name=name, type=kind or "BLE",
                             details=[tuple(d) for d in message.get("details", [])],
-                            extra={"ble": address}),
+                            extra={"ble": address}, apps=[kind] if kind else []),
         )
 
     def set_anonymous(self, on: bool):

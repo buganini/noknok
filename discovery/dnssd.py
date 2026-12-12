@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from zeroconf import ServiceBrowser, ServiceInfo, ServiceStateChange, Zeroconf
 
 from store import Service
+from . import apps
 from .base import Discovery
 
 log = logging.getLogger(__name__)
@@ -162,5 +163,6 @@ class DnsSd(Discovery):
             service=Service(
                 source=self.name, id=name, name=instance, type=short_type,
                 port=info.port or None, url=url, details=details,
+                apps=apps.dnssd(short_type),
             ),
         )

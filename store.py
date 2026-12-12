@@ -17,6 +17,7 @@ class Service:
     url: str = ""
     details: list[tuple[str, str]] = field(default_factory=list)
     extra: dict[str, str] = field(default_factory=dict)   # data for the program, not shown as-is
+    apps: list[str] = field(default_factory=list)         # application protocols this confirms ("ONVIF", "IPP", …)
 
 
 def _ip_sort_key(addr: str):
@@ -72,6 +73,16 @@ class Device:
     @property
     def sources(self) -> list[str]:
         return sorted({s.source for s in self.services.values()})
+
+    @property
+    def apps(self) -> list[str]:
+        return sorted({a for s in self.services.values() for a in s.apps}, key=str.lower)
+
+    @property
+    def protocols(self) -> str:
+        """'DNS-SD, WS-Discovery (IPP, ONVIF)': how it was found, then what it speaks."""
+        text = ", ".join(self.sources)
+        return f"{text} ({', '.join(self.apps)})" if self.apps else text
 
     @property
     def sort_key(self):

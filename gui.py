@@ -46,7 +46,7 @@ class DeviceAdapter(BaseTableAdapter):
         if col == 2:
             return dev.mac
         if col == 3:
-            return ", ".join(dev.sources)
+            return dev.protocols
         return len(dev.services)
 
     def columnHeader(self, col):
@@ -64,7 +64,7 @@ def _matches(dev: Device, needle: str) -> bool:
         return True
     hay = [dev.name, dev.mac, *dev.addresses, *dev.hostnames]
     for svc in dev.services.values():
-        hay += [svc.name, svc.type, svc.source]
+        hay += [svc.name, svc.type, svc.source, *svc.apps]
     return any(needle in h.lower() for h in hay if h)
 
 

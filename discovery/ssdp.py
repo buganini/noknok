@@ -4,6 +4,7 @@ from __future__ import annotations
 from urllib.parse import urljoin
 
 from store import Service
+from . import apps
 from .net import find_all, find_text, http_fetch, local, safe_xml, url_host_is
 from .prober import Prober
 
@@ -154,5 +155,6 @@ class Ssdp(Prober):
                 type=short_urn(types[0]) if types else "UPnP",
                 url=url if url_host_is(url, ip) else "",
                 details=details,
+                apps=apps.upnp([*types, *description.get("serviceTypes", []), *entry["targets"]]),
             ),
         )

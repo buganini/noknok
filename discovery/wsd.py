@@ -5,6 +5,7 @@ import uuid
 from urllib.parse import unquote
 
 from store import Service
+from . import apps
 from .net import find_all, find_text, http_fetch, local, safe_xml, url_host_is
 from .prober import Prober
 
@@ -190,5 +191,6 @@ class WsDiscovery(Prober):
                 details=details,
                 # The device service the ONVIF client talks to.
                 extra={"onvif": xaddr} if xaddr and is_onvif(match) else {},
+                apps=apps.wsd(match["types"], is_onvif(match)),
             ),
         )

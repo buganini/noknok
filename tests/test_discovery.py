@@ -184,6 +184,18 @@ class ParserTests(unittest.TestCase):
             ("/a,b", {"title": "x;y,z", "ct": "40"}),
         ])
 
+    def test_app_protocols(self):
+        from discovery import apps
+        self.assertEqual(apps.dnssd("_airplay._tcp"), ["AirPlay"])
+        self.assertEqual(apps.dnssd("_IPP._tcp"), ["IPP"])
+        self.assertEqual(apps.dnssd("_something-private._udp"), [])
+        self.assertEqual(apps.wsd(["Device", "ScanDeviceType", "PrintDeviceType"], False), ["WSD Scan", "WSD Print"])
+        self.assertEqual(apps.wsd(["NetworkVideoTransmitter"], True), ["ONVIF"])
+        self.assertEqual(apps.upnp(["urn:schemas-upnp-org:device:MediaRenderer:1",
+                                    "urn:schemas-upnp-org:service:AVTransport:1",
+                                    "urn:dial-multiscreen-org:service:dial:1", "upnp:rootdevice", "uuid:1"]),
+                         ["DLNA renderer", "DIAL"])
+
     def test_arp(self):
         text = ("? (192.168.1.1) at a:b:c:1:2:3 on en0 ifscope [ethernet]\n"
                 "? (192.168.1.9) at (incomplete) on en0 ifscope [ethernet]\n"
@@ -214,6 +226,18 @@ class StoreTests(unittest.TestCase):
                          ("10.0.0.1", "aa:bb:cc:dd:ee:ff", ["A"], "from-a"))
         store.remove_source("A")
         self.assertEqual(store.snapshot(), [])
+
+    def test_protocols_column(self):
+        store = Store()
+        store.report(addresses=["10.0.0.1"], service=Service("DNS-SD", "1", apps=["IPP"]))
+        store.report(addresses=["10.0.0.1"], service=Service("DNS-SD", "2", apps=["AirPlay", "IPP"]))
+        store.report(addresses=["10.0.0.1"], service=Service("WS-Discovery", "1", apps=["ONVIF"]))
+        store.report(addresses=["10.0.0.2"], service=Service("CoAP", "1"))
+        first, second = store.snapshot()
+        self.assertEqual(first.protocols, "DNS-SD, WS-Discovery (AirPlay, IPP, ONVIF)")
+        self.assertEqual(second.protocols, "CoAP")
+        store.remove_source("DNS-SD")
+        self.assertEqual(store.snapshot()[0].protocols, "WS-Discovery (ONVIF)")
 
 
 @unittest.skipUnless(LOCAL, "no local IPv4 address to multicast from")
@@ -247,6 +271,7 @@ class EndToEndTests(unittest.TestCase):
                                   if s.id == "urn:uuid:cam" or s.name == "Office Printer"})
         self.assertEqual(sorted(found), ["urn:uuid:cam", "urn:uuid:printer"], found)
         self.assertEqual(found["urn:uuid:cam"].type, "ONVIF")
+        self.assertEqual(found["urn:uuid:cam"].apps, ["ONVIF"])
         self.assertIn(("ONVIF name", "FakeCam"), found["urn:uuid:cam"].details)
         self.assertIn(("Manufacturer", "Acme"), found["urn:uuid:printer"].details)
         names = {d.name for d in store.snapshot()}

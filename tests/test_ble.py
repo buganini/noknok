@@ -106,6 +106,7 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual((band.name, service.source, service.type, service.extra), ("Fake Band", "BLE", "BLE", {"ble": BAND}))
         other = next(d for d in store.snapshot() if d.ip == OTHER)
         self.assertEqual([s.type for s in other.services.values()], ["iBeacon"])
+        self.assertEqual((band.protocols, other.protocols), ("BLE", "BLE (iBeacon)"))
         self.assertIn(("Service", "Battery Service (180f)"), service.details)
         tree = module.read_gatt(BAND)
         self.assertEqual(tree[1][0], "Battery Service (180f)  handle 10")
