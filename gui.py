@@ -79,12 +79,21 @@ def _multi(key: str, values) -> list[tuple[str, str]]:
     return [(key if i == 0 else "", value) for i, value in enumerate(values)]
 
 
-def fields(rows):
-    """Two-column key / value list; values can be selected and copied."""
+def fields(rows, url=""):
+    """Two-column key / value list; values can be selected and copied.
+
+    `url` adds a last row with the URL and a button that opens it.
+    """
     with Grid(gap=4):
         for r, (key, value) in enumerate(rows):
             Label(key).grid(row=r, column=0)
             Label(value, selectable=True).grid(row=r, column=1)
+        if url:
+            Label("URL").grid(row=len(rows), column=0)
+            with HBox().grid(row=len(rows), column=1):
+                Label(url, selectable=True)
+                Button("Open in browser").click(lambda e: OpenURL(url))
+                Spacer()
 
 
 class OnvifSession:
@@ -288,20 +297,13 @@ def device_details(dev: Device, app):
         if svc.port:
             title += f" :{svc.port}"
         Label(title, selectable=True).style(fontWeight=FontWeight.Bold)
-        rows = list(svc.details)
-        if svc.url:
-            rows.append(("URL", svc.url))
-        fields(rows)
+        fields(list(svc.details), svc.url)
         session = app._onvif.get(svc.id)
         if svc.extra.get("onvif") and session:
             onvif_panel(session, svc.id, svc.extra["onvif"])
         session = app._gatt.get(svc.id)
         if svc.extra.get("ble") and session:
             gatt_panel(session, app.ble, svc.extra["ble"])
-        if svc.url:
-            with HBox():
-                Button("Open in browser").click(lambda e, url=svc.url: OpenURL(url))
-                Spacer()
     Spacer()
 
 
