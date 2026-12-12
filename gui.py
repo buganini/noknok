@@ -330,7 +330,7 @@ class NoknokApp(Application):
         if len(visible) != len(devices):
             count = f"{len(visible)} of {count}"
 
-        with Window(title="noknok", size=(1100, 700)):
+        with Window(title="noknok", size=(1100, 700), maximize=True):
             with VBox():
                 with HBox():
                     for i, d in enumerate(self.discoveries):
