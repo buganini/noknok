@@ -307,9 +307,23 @@ def device_details(dev: Device, app):
     Spacer()
 
 
+def window_title(version=""):
+    """noknok v1.0 (zeroconf 0.154.1, bleak 3.1.0, PUI 1.13 PySide6)"""
+    import PUI
+    from importlib import metadata
+    parts = []
+    for package in ("zeroconf", "bleak"):
+        try:
+            parts.append(f"{package} {metadata.version(package)}")
+        except metadata.PackageNotFoundError:
+            pass   # not installed, or a packaged build without its metadata
+    parts.append(f"PUI {PUI.__version__} PySide6")
+    return f"noknok v{version} ({', '.join(parts)})" if version else "noknok"
+
+
 class NoknokApp(Application):
     def __init__(self, version=""):
-        self.title_text = f"noknok {version}" if version else "noknok"
+        self.title_text = window_title(version)
         # The application icon is what the macOS Dock shows; a window icon is not.
         # No application title: Qt would append it to the window title on
         # Windows and Linux ("noknok 1.0 - noknok").
