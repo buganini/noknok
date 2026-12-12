@@ -52,7 +52,7 @@
 
 | 協定 | 傳輸 | 用途 | 評估 |
 |---|---|---|---|
-| NetBIOS Name Service (NBNS) | UDP 137 broadcast / node status | Windows / Samba 主機名、工作群組 | 易做，值得列 v2 |
+| NetBIOS Name Service (NBNS) | UDP 137 broadcast / node status | Windows / Samba 主機名、工作群組 | 過時；現行 Windows / NAS 已由 WS-Discovery 與 mDNS 涵蓋，不做 |
 | LLMNR (RFC 4795) | 224.0.0.252:5355 | Windows 名稱解析 | 只能查名稱，無法列舉，價值低 |
 | SLP (RFC 2608) | 239.255.255.253:427 | 舊印表機、VMware ESXi | 易做，裝置少 |
 | CoAP resource discovery (RFC 7252) | 224.0.1.187:5683 `/.well-known/core` | IoT | 易做，家用網路少見 |
@@ -182,7 +182,7 @@ PUI 對應：
 ## 8. 待確認
 
 1. ONVIF 帳密要不要持久化（系統 keychain）？目前規劃僅存記憶體
-2. v1 的協定範圍：DNS-SD + WS-Discovery + SSDP 是否足夠？§3.2 有沒有要提前的（建議 NBNS）
+2. v1 的協定範圍：DNS-SD + WS-Discovery + SSDP 是否足夠？§3.2 有沒有要提前的
 3. 要不要加入主動主機探索（ping / ARP sweep）以找出不公告服務的裝置？
 4. `Table` 整列選取：在 app 內繼承即可，還是要加進 PUI？
 5. 介面語言：中文、英文，或兩者？
