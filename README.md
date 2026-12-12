@@ -93,6 +93,11 @@ Builds for the platform it runs on, with PyInstaller:
 asking, `--no-archive` stops after PyInstaller. The version comes from
 `VERSION` in `main.py`. Only the macOS build has been run so far.
 
+The icon is drawn by `build-tools/make-icon.py`, which writes
+`resources/icon.png`, `icon.ico` and `icon.icns`; the results are committed, so
+it only needs running after the drawing changes. `build-tools/preview-icon.py`
+lays the icon out at the sizes it is used at.
+
 ## Limitations
 
 - WS-Discovery, SSDP and CoAP probe over IPv4 only

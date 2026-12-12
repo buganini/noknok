@@ -93,6 +93,10 @@ if SYSTEM == "Darwin":
 elif icon("ico"):
     pyinstaller_args.extend(["-i", icon("ico")])
 
+# Window icon, loaded by gui.py at run time.
+if icon("png"):
+    pyinstaller_args.extend(["--add-data", f"{icon('png')}:resources"])
+
 print(pyinstaller_args)
 
 PyInstaller.__main__.run([

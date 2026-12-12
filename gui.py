@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import threading
 import time
@@ -18,6 +19,7 @@ log = logging.getLogger(__name__)
 COLUMNS = ["Address", "Name", "MAC", "Protocols", "Services"]
 REDRAW_INTERVAL = 0.3
 ARP_INTERVAL = 5
+ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "icon.png")
 
 
 class DeviceAdapter(BaseTableAdapter):
@@ -434,7 +436,7 @@ class NoknokApp(Application):
         if len(visible) != len(devices):
             count = f"{len(visible)} of {count}"
 
-        with Window(title="noknok", size=(1100, 700), maximize=True):
+        with Window(title="noknok", icon=ICON if os.path.exists(ICON) else None, size=(1100, 700), maximize=True):
             with VBox():
                 with HBox():
                     for i, d in enumerate(self.discoveries):
