@@ -64,7 +64,7 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 - RSSI changes on every advertisement; updates go through the same redraw throttle as everything else
 - Runs continuously while enabled, like DNS-SD; "Rescan" restarts the scanner
 
-While BLE is on, an "Anonymous BLE" checkbox (off by default) appears after it. Unless it is checked, devices that have never advertised a name are ignored: they are most of what a scan sees and are rarely what one is looking for. iBeacons, Find My items and Mesh nodes are listed regardless, named or not.
+While BLE is on, an "Anonymous BLE" checkbox (off by default) appears after it. Unless it is checked, devices that have never advertised a name are ignored: they are most of what a scan sees and are rarely what one is looking for. iBeacons are listed regardless, named or not; Find My items and Mesh nodes follow the checkbox like any other device.
 
 Recognised advertisement kinds (shown as the service type instead of "BLE"):
 - iBeacon: Apple manufacturer data starting `02 15`; proximity UUID, major, minor, measured power

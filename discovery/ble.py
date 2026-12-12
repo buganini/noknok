@@ -35,6 +35,7 @@ class Ble(Discovery):
                else [sys.executable, "-m", "discovery.ble_worker"])
     expiry = EXPIRY
     anonymous = False   # also list devices that advertise no name
+    always_listed = {"iBeacon"}   # kinds listed even without a name
 
     def __init__(self, store):
         super().__init__(store)
@@ -42,7 +43,7 @@ class Ble(Discovery):
         self._process = None
         self._seen = {}       # address -> time of the last advertisement
         self._names = {}      # address -> last name advertised; a name is not in every advertisement
-        self._kinds = {}      # address -> "iBeacon" | "Mesh" | "Find My"; these are listed even without a name
+        self._kinds = {}      # address -> "iBeacon" | "Mesh" | "Find My"
         self._keep = set()    # addresses exempt from expiry (GATT read or being read)
         self._pending = {}    # request id -> [threading.Event, result]
         self._connected = set()   # addresses with an open GATT connection
@@ -149,7 +150,7 @@ class Ble(Discovery):
             self._names[address] = name
         if kind:
             self._kinds[address] = kind
-        if not (name or kind or self.anonymous):
+        if not (name or kind in self.always_listed or self.anonymous):
             return
         self._seen[address] = time.monotonic()
         self.store.report(
@@ -164,7 +165,8 @@ class Ble(Discovery):
         """List nameless devices too, or drop the ones listed and ignore them from now on."""
         self.anonymous = on
         if not on:
-            for address in [a for a in list(self._seen) if a not in self._names and a not in self._kinds]:
+            for address in [a for a in list(self._seen)
+                            if a not in self._names and self._kinds.get(a) not in self.always_listed]:
                 self._seen.pop(address, None)
                 self._keep.discard(address)
                 self.store.remove_service(self.name, address)

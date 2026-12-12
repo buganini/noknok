@@ -190,7 +190,7 @@ class ModuleTests(unittest.TestCase):
         store, module = self.module(anonymous=False)
         self.assertTrue(wait_for(lambda: len(store.snapshot()) == 2))
         time.sleep(0.5)
-        # The nameless iBeacon is listed, the plain nameless device is not.
+        # The nameless iBeacon is listed, the nameless Find My item is not.
         self.assertEqual([d.ip for d in store.snapshot()], [BAND, OTHER])
         module.set_anonymous(True)
         self.assertTrue(wait_for(lambda: len(store.snapshot()) == 3))
