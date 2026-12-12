@@ -1,8 +1,8 @@
 """Package noknok for the platform this runs on.
 
-    macOS    dist/noknok.app, and noknok-<version>-macos-<arch>.dmg when create-dmg is installed
-    Windows  dist/noknok/, and noknok-<version>-windows-<arch>.zip
-    Linux    dist/noknok/, and dist/noknok-<version>-x86_64.AppImage
+    macOS    dist/noknok.app, and noknok-v<version>-macos-<arch>.dmg when create-dmg is installed
+    Windows  dist/noknok/, and noknok-v<version>-windows-<arch>.zip
+    Linux    dist/noknok/, and dist/noknok-v<version>-x86_64.AppImage
 
 Needs PyInstaller in the environment that runs this script.
 
@@ -148,7 +148,7 @@ if SYSTEM == "Darwin":
         if not shutil.which("create-dmg"):
             print("create-dmg not found, no dmg built (brew install create-dmg)")
         else:
-            dmg = f"{NAME}-{VERSION}-macos-{ARCH}.dmg"
+            dmg = f"{NAME}-v{VERSION}-macos-{ARCH}.dmg"
             if os.path.exists(dmg):
                 os.unlink(dmg)
             create_dmg_args = []
@@ -170,7 +170,7 @@ if SYSTEM == "Darwin":
 
 elif SYSTEM == "Windows":
     if not args.no_archive:
-        archive = shutil.make_archive(f"{NAME}-{VERSION}-windows-{ARCH}", "zip", "dist", NAME)
+        archive = shutil.make_archive(f"{NAME}-v{VERSION}-windows-{ARCH}", "zip", "dist", NAME)
         print(archive)
 
 elif SYSTEM == "Linux":

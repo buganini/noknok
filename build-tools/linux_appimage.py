@@ -83,7 +83,7 @@ def build_appimage(onedir, name, version, output_dir, cache, icon=None):
     tools = {tool: download_tool(tool, Path(cache).resolve()) for tool in TOOLS}
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    output = output_dir / f"{name}-{version}-x86_64.AppImage"
+    output = output_dir / f"{name}-v{version}-x86_64.AppImage"
 
     with tempfile.TemporaryDirectory(prefix=f"{name}-appimage-") as directory:
         staging = Path(directory)
