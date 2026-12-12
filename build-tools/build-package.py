@@ -73,6 +73,8 @@ pyinstaller_args = []
 
 # bleak picks its backend at run time, so PyInstaller cannot see the imports.
 pyinstaller_args.append("--collect-submodules=bleak")
+# The window title shows these versions, read from the package metadata.
+pyinstaller_args.extend(["--copy-metadata=bleak", "--copy-metadata=zeroconf"])
 if SYSTEM == "Windows":
     pyinstaller_args.append("--collect-all=winrt")
 elif SYSTEM == "Linux":
