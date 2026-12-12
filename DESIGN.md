@@ -58,12 +58,20 @@ Non-goals (v1): port scanning, vulnerability scanning, packet capture, scanning 
 **BLE advertisements** (Bluetooth Low Energy, via `bleak`) — off by default
 - Passive/active scan with `BleakScanner`; each advertisement updates the device it came from
 - Yields: address, local name, RSSI, TX power, service UUIDs, service data, manufacturer data (company ID resolved to a name where known)
-- Scan only: no connection and no GATT enumeration
+- Scanning itself never connects. GATT is read on demand, one device at a time (below)
 - BLE devices have no IP, so they are keyed by their BLE address and do not merge with IP devices. On macOS CoreBluetooth hides the real MAC and gives a per-host UUID instead; that UUID is the key there
 - Many devices rotate random addresses, so BLE entries expire when not seen for about 60 s; without this the list only grows
 - RSSI changes on every advertisement; updates go through the same redraw throttle as everything else
 - Off by default because enabling it makes macOS ask for Bluetooth permission, and because a busy environment adds dozens of unrelated devices
 - Runs continuously while enabled, like DNS-SD; "Rescan" restarts the scanner
+
+GATT services and characteristics:
+- On demand only: a "Read GATT" button in the details pane of a BLE device. Connecting to every advertiser automatically would be slow and intrusive, and many devices refuse connections or allow only one at a time
+- Connect with `BleakClient` using the `BLEDevice` kept from the scan (required on macOS, where there is no address to connect to), with a timeout of about 10 s, enumerate, then disconnect
+- Lists every service, its characteristics and their descriptors: UUID, the standard name where the UUID is a known one (`bleak.uuids`), handle, and the characteristic properties (read / write / write-without-response / notify / indicate)
+- Enumeration only: no characteristic values are read and nothing is written, so no pairing prompt is triggered
+- The result is kept in memory with the device and shown until the device goes away; it is not refreshed automatically. Errors (not connectable, timeout, disconnected) are shown in the block
+- A device usually stops advertising while connected, and may not resume at once. A device with a GATT result, or one being read, is therefore exempt from the 60 s expiry
 
 **Auxiliary: ARP table**
 - Parse the system's `arp -an` to fill in MAC addresses (reads the cache only; sends no ARP)
@@ -198,6 +206,7 @@ PUI mapping:
   - Built from PUI widgets only, no hand-written HTML: bold `Label` headings, and a `Grid` of key / value `Label`s per block (values are selectable)
   - Service URLs get an "Open in browser" `Button`
   - The ONVIF block adds `TextField`, `MaskedField` and `Button`
+  - The BLE block shows the advertisement fields and a "Read GATT" `Button`; the result is a `Tree` of service → characteristic → descriptor, each characteristic with its properties
 
 "Rescan": for every enabled module, re-send the WSD / SSDP / CoAP probes, restart the DNS-SD browsers and the BLE scanner, and re-read the ARP table. The existing list is not cleared (`last_seen` tells old from new).
 
@@ -206,7 +215,7 @@ PUI mapping:
 1. **Skeleton**: Store, merge logic, GUI layout, DNS-SD
 2. **Protocol checkboxes + WS-Discovery + SSDP + CoAP + ARP**
 3. **ONVIF**: credential input, RTSP URLs
-4. **BLE**
+4. **BLE**: advertisement scan, then on-demand GATT service / characteristic listing
 5. (Later) candidates from §3.2, export, persistence
 
 ## 8. Open questions
@@ -214,4 +223,4 @@ PUI mapping:
 1. Persist ONVIF credentials in the system keychain? Currently planned as memory-only
 2. Add active host discovery (ping / ARP sweep) to find devices that announce nothing? Currently not planned
 3. Turning a protocol off removes its results from the list. The alternative is to keep them and only stop scanning
-4. BLE is scan-only. Connecting to list GATT services is possible with `bleak` but is intrusive and slow; not planned
+4. GATT listing does not read characteristic values. Reading the readable ones (device name, Device Information, battery level) would be useful but can trigger pairing prompts on protected characteristics; could be a separate "Read values" action
