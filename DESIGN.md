@@ -20,6 +20,7 @@
 | DNS-SD / mDNS | `zeroconf` | 成熟、跨平台，內含 `ifaddr` 可列舉網卡 |
 | WS-Discovery | 自行實作（stdlib `socket` + `xml.etree`） | 協定小，免相依 |
 | SSDP / UPnP | 自行實作 | 同上 |
+| CoAP | 自行實作（stdlib `socket`） | 只需 GET、option 編碼與 Block2 |
 | ONVIF SOAP | 自行實作（`urllib` + `hashlib`） | 只需 4 個呼叫，不引入 zeep |
 | 環境 | `uv` 建 venv、`requirements.txt` | 本機 Python 3.15；若 PySide6 無對應 wheel 則改用 3.14 |
 
@@ -45,6 +46,13 @@
 - 抓 `LOCATION` 的 device description XML：friendlyName、manufacturer、modelName、serviceList
 - 涵蓋：路由器 (IGD)、DLNA、Sonos、智慧電視、DIAL
 
+**CoAP resource discovery**（RFC 7252 / 6690，224.0.1.187:5683、ff02::fd）
+- 對 All CoAP Nodes 群組送 NON `GET /.well-known/core`
+- 回應為 CoRE Link Format：每個資源的路徑與屬性（`rt`、`if`、`ct`、`title`、`obs`）
+- 回應過大時依 Block2 (RFC 7959) 以 unicast 續抓
+- multicast 回應依規範會隨機延遲（預設 leisure 約 5 秒），收聽時間要比 WSD / SSDP 長
+- 僅做未加密的 5683；CoAPS (DTLS, 5684) 不做
+
 **輔助：ARP 表**
 - 解析系統 `arp -an` 補上 MAC 位址（不主動發 ARP，僅讀取快取）
 
@@ -55,7 +63,6 @@
 | NetBIOS Name Service (NBNS) | UDP 137 broadcast / node status | Windows / Samba 主機名、工作群組 | 過時；現行 Windows / NAS 已由 WS-Discovery 與 mDNS 涵蓋，不做 |
 | LLMNR (RFC 4795) | 224.0.0.252:5355 | Windows 名稱解析 | 只能查名稱，無法列舉，價值低 |
 | SLP (RFC 2608) | 239.255.255.253:427 | 舊印表機、VMware ESXi | 易做，裝置少 |
-| CoAP resource discovery (RFC 7252) | 224.0.1.187:5683 `/.well-known/core` | IoT | 易做，家用網路少見 |
 | NAT-PMP / PCP (RFC 6886 / 6887) | UDP 5351 → gateway | 找出閘道及外部 IP | 易做，只針對閘道 |
 | ICMPv6 all-nodes ping | ff02::1 | 列出所有 IPv6 鄰居 | 需 raw socket 或呼叫 `ping6` |
 | ARP sweep / ICMP ping sweep | L2 / L3 | 找出不公告任何服務的主機 | 主動掃描，需權限；可做成選項 |
@@ -108,6 +115,7 @@ noknok/
     dnssd.py
     wsd.py
     ssdp.py
+    coap.py
     arp.py
   onvif.py           SOAP client（§4）
   requirements.txt
@@ -126,16 +134,16 @@ Device
   first_seen / last_seen
 
 Service
-  source      "DNS-SD" | "WS-Discovery" | "SSDP"
+  source      "DNS-SD" | "WS-Discovery" | "SSDP" | "CoAP"
   name, type, port, url
-  details     有序 key/value（TXT 屬性、Scopes、UPnP 描述…）
+  details     有序 key/value（TXT 屬性、Scopes、UPnP 描述、CoAP 資源清單…）
 ```
 
 裝置合併：新紀錄只要任一 key（IP / 主機名 / UUID）與既有裝置相符就併入；同時命中多個裝置則把它們合併為一。這樣同一台機器的 IPv4、IPv6 與多個協定的回報會落在同一列。
 
 ### 執行緒
 
-- 各 discovery 模組跑在背景執行緒（zeroconf 自帶；WSD / SSDP 各一條收送執行緒；HTTP 抓取用小型 thread pool）
+- 各 discovery 模組跑在背景執行緒（zeroconf 自帶；WSD / SSDP / CoAP 各一條收送執行緒；HTTP 抓取用小型 thread pool）
 - 全部寫入共用的 `Store`（加鎖）
 - `Store` 變動後由一條 notifier 執行緒合併事件、最多每 ~300ms 遞增一次 `state.rev`，觸發 PUI 重繪。避免掃描初期大量回應造成頻繁重繪
 - ONVIF 查詢也在背景執行，結果寫回 state
@@ -170,19 +178,19 @@ PUI 對應：
   - 標頭與各協定區塊用 `Html(selectable=True)` 輸出 key/value 表格，連結可點
   - ONVIF 區塊用實際元件（`TextField`、`MaskedField`、`Button`）
 
-「重新掃描」：重送 WSD / SSDP probe、重讀 ARP 表。DNS-SD 持續監聽，不需重啟。不清空既有清單（以 last_seen 判斷新舊）。
+「重新掃描」：重送 WSD / SSDP / CoAP probe、重讀 ARP 表。DNS-SD 持續監聽，不需重啟。不清空既有清單（以 last_seen 判斷新舊）。
 
 ## 7. 分期
 
 1. **骨架**：Store、合併邏輯、GUI 版面、DNS-SD
-2. **WS-Discovery + SSDP + ARP**
+2. **WS-Discovery + SSDP + CoAP + ARP**
 3. **ONVIF**：帳密輸入、取得 RTSP URL
 4. （之後）§3.2 的候選協定、匯出、持久化
 
 ## 8. 待確認
 
 1. ONVIF 帳密要不要持久化（系統 keychain）？目前規劃僅存記憶體
-2. v1 的協定範圍：DNS-SD + WS-Discovery + SSDP 是否足夠？§3.2 有沒有要提前的
+2. v1 的協定範圍：DNS-SD + WS-Discovery + SSDP + CoAP 是否足夠？§3.2 有沒有要提前的
 3. 要不要加入主動主機探索（ping / ARP sweep）以找出不公告服務的裝置？
 4. `Table` 整列選取：在 app 內繼承即可，還是要加進 PUI？
 5. 介面語言：中文、英文，或兩者？
