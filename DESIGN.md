@@ -186,7 +186,7 @@ Device merging: a new record joins an existing device when any of its keys (IP /
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
 │ [x] DNS-SD  [x] WS-Discovery  [x] SSDP  [x] CoAP  [x] BLE            │
-│ [Rescan]  [Filter: ____________]                          12 devices │
+│ [Clear] [Rescan]  [Filter: ____________]                  12 devices │
 ├───────────────────────────────────┬──────────────────────────────────┤
 │ Address       Name     MAC  Proto  #│ Living-Room-Cam                  │
 │ 192.168.1.1   router   …   SSDP   3│ 192.168.1.20 · fe80::… · MAC     │
@@ -222,6 +222,8 @@ PUI mapping:
 The Protocols column is `sources (application protocols)`, e.g. `DNS-SD, WS-Discovery (IPP, ONVIF)`. Application protocols come from `discovery/apps.py`, which maps announced types (DNS-SD service types, WSD types, UPnP device / service types) to names; ONVIF, iBeacon and Mesh are set by their modules. Types without a mapping add nothing.
 
 "Rescan": for every enabled module, re-send the WSD / SSDP / CoAP probes, restart the DNS-SD browsers and the BLE scanner, and re-read the ARP table. The existing list is not cleared (`last_seen` tells old from new).
+
+"Clear": stop and start every enabled module, dropping its results in between. Restarting (rather than only emptying the store) also resets what each module remembers having reported, so devices that are still present show up again.
 
 ## 7. Phases
 

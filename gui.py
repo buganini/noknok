@@ -435,6 +435,19 @@ class NoknokApp(Application):
             self.store.remove_source(d.name)
             self._rescan()
 
+    def _clear(self):
+        """Forget every result and scan afresh.
+
+        The protocols are restarted rather than just emptying the store: each
+        keeps track of what it has already reported, and would otherwise not
+        report a device that is still there a second time.
+        """
+        for d in self._running:
+            d.stop()
+            self.store.remove_source(d.name)
+            d.start()
+        self._arp_wake.set()
+
     def _rescan(self, skip=None):
         for d in self._running:
             if d is not skip:
@@ -473,6 +486,9 @@ class NoknokApp(Application):
         if session:
             session.update(tree, ended)
 
+    def clear(self, e):
+        self._tasks.put((self._clear,))
+
     def rescan(self, e):
         self._tasks.put((self._rescan,))
 
@@ -505,6 +521,7 @@ class NoknokApp(Application):
                         Checkbox(d.name, self.state(f"enabled{i}"))
                         if d is self.ble and getattr(self.state, f"enabled{i}"):
                             Checkbox("Anonymous BLE", self.state("ble_anonymous"))
+                    Button("Clear").click(self.clear)
                     Button("Rescan").click(self.rescan)
                     TextField(self.state("filter"), self.state("filter_live"),
                               placeholder="Filter by address, name or service")

@@ -9,7 +9,8 @@ the right.
 ## Supported discovery protocols
 
 Each protocol has a checkbox at the top of the window. Only checked protocols
-scan; toggling one rescans, and unchecking one removes its results.
+scan; toggling one rescans, and unchecking one removes its results. "Rescan"
+queries again and keeps the list; "Clear" empties it and scans afresh.
 
 | Protocol | Finds | How | Shown |
 |---|---|---|---|
